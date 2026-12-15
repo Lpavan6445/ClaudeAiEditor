@@ -6,3 +6,7 @@ __pycache__/
 *.mp4
 *.wav
 *.jpg
+node_modules/
+experiments/*/out/
+*.mov
+*.webm
