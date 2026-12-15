@@ -1,4 +1,4 @@
-# Reel Studio
+# ClaudeAiEditor: Reel Studio
 
 A code-driven pipeline that turns a raw talking-head video into a studio-style Instagram Reel. It does the work of a human editor's timeline, all from Python and FFmpeg, using only free and open-source tools.
 
@@ -43,6 +43,8 @@ The **story layer is specific to each video**. In `pipeline/render.py`:
 - `OVERLAYS`: `ov_*` functions, the top-of-frame graphics.
 - `KEY`: which words become big red italic keywords in the captions.
 - `BUMPS` / `SHAKES` / `LEAKS`: zoom punches, camera shakes and light leaks.
+
+`examples/skydive-voiceos/` is a second story layer, with screen-recording B-roll, a tweet card and a glitch hook (see its README).
 
 `examples/hugging-bay/script.json` is the corrected script from the first video edited with this pipeline. The story layer in `render.py` currently matches that video. Rewrite those sections for a new one.
 

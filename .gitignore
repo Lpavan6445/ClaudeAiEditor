@@ -1,6 +1,6 @@
 work/
 output/
-assets/models/
+assets/models
 assets/fonts/*.ttf
 __pycache__/
 *.mp4
