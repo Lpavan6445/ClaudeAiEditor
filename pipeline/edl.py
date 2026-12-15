@@ -1,7 +1,10 @@
 import json, subprocess, re
 from config import WORK as S
 FPS=30
-END=78.62
+import os as _os
+_w=json.load(open(S+"/words.json"))
+# cut point: end of the last spoken word you keep (override with REEL_END seconds, e.g. to drop a trailing "thank you")
+END=float(_os.environ.get("REEL_END", _w[-1]['e']+0.25))
 sil=[]
 out=subprocess.run(["ffmpeg","-i",S+"/audio16k.wav","-af","silencedetect=n=-33dB:d=0.30","-f","null","-"],capture_output=True,text=True).stderr
 for m in re.finditer(r"silence_end: ([0-9.]+) \| silence_duration: ([0-9.]+)",out):
