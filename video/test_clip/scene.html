@@ -50,10 +50,10 @@ function setup(tl){
     const dPath = Math.abs((x+TILE/2) - 960) < 60 - r*0;     // stone path to the arch
     const n = hash(c*31.7 + r*7.3);
     let col;
-    if (r === 0) col = n<0.5 ? '#2f7d4a' : '#3a8f55';
-    else if (dPath) col = n<0.5 ? '#6b6a86' : '#7a7896';
-    else col = ['#1f5c3a','#23663f','#1b5234','#286d45'][Math.floor(n*4)];
-    const flower = r>0 && !dPath && n>0.9 ? (n>0.95?'#ff9ecf':'#ffe08a') : null;
+    if (r === 0) col = n<0.5 ? '#55602f' : '#61703a';
+    else if (dPath) col = n<0.5 ? '#6f5f4c' : '#7d6c57';
+    else col = ['#323a1e','#3a4322','#2c331b','#414a26'][Math.floor(n*4)];
+    const flower = r>0 && !dPath && n>0.9 ? (n>0.95?'#e4412e':'#f3e6c8') : null;
     tiles.push({x,y,col,flower,key: (rows-r)*0.9 + R()*3.2});
   }
   tiles.sort((a,b)=>a.key-b.key);
@@ -67,7 +67,7 @@ function setup(tl){
     const y0 = 120 + s*90, sag = 120 + s*40, n = 34;
     for (let i=0;i<=n;i++){
       const u = i/n, x = lerp(-40, W+40, u), y = y0 + sag*4*u*(1-u);
-      bulbs.push({x,y,u,col:['rgba(255,214,140,A)','rgba(255,170,200,A)','rgba(190,220,255,A)','rgba(255,240,190,A)'][Math.floor(R()*4)],p:R()*6.28,s});
+      bulbs.push({x,y,u,col:['rgba(255,190,110,A)','rgba(243,230,200,A)','rgba(110,205,195,A)','rgba(255,160,80,A)'][Math.floor(R()*4)],p:R()*6.28,s});
     }
   }
   // arch of light: orbs along a semicircle, igniting from both bases to the top
@@ -78,7 +78,7 @@ function setup(tl){
                    order: 1 - Math.abs(i - N/2)/(N/2), p: R()*6.28});
   }
   // guests: dozens of little agents walking in to stand in rows before the arch
-  const heads = ['rgba(140,220,255,A)','rgba(255,170,220,A)','rgba(180,255,200,A)','rgba(255,220,150,A)','rgba(200,170,255,A)'];
+  const heads = ['rgba(243,230,200,A)','rgba(255,180,90,A)','rgba(110,205,195,A)','rgba(200,215,160,A)','rgba(255,140,90,A)'];
   let k = 0;
   for (let row=0; row<3; row++){
     const n = 14 - row*2, y = GROUND_Y + 70 + row*72, spread = 640 + row*120;
@@ -90,8 +90,8 @@ function setup(tl){
     }
   }
   // the two at the centre, under the arch
-  guests.push({tx:930, ty:GROUND_Y+18, sx:930, delay:0, col:'rgba(140,220,255,A)', p:1, scale:1.25, centre:true, id:k++});
-  guests.push({tx:990, ty:GROUND_Y+18, sx:990, delay:0, col:'rgba(255,170,220,A)', p:2, scale:1.25, centre:true, id:k++});
+  guests.push({tx:930, ty:GROUND_Y+18, sx:930, delay:0, col:'rgba(255,180,90,A)', p:1, scale:1.25, centre:true, id:k++});
+  guests.push({tx:990, ty:GROUND_Y+18, sx:990, delay:0, col:'rgba(110,205,195,A)', p:2, scale:1.25, centre:true, id:k++});
   // rising motes / tiny hearts
   for (let i=0;i<90;i++) motes.push({x:R()*W, y0:R(), sp:0.02+R()*0.05, p:R()*6.28, heart:R()<0.22, s:R()*1+0.6});
 }
@@ -99,11 +99,11 @@ function setup(tl){
 // ---------- drawing ----------
 function sky(t, dim){
   const g = ctx.createLinearGradient(0,0,0,GROUND_Y);
-  g.addColorStop(0, '#04050c'); g.addColorStop(0.65, '#120b26'); g.addColorStop(1, '#2a1640');
+  g.addColorStop(0, '#05090a'); g.addColorStop(0.6, '#0c1c1d'); g.addColorStop(1, '#2a2618');
   ctx.fillStyle = g; ctx.fillRect(-200,-200,W+400,GROUND_Y+200);
   for (const s of stars){
     const a = (0.35 + 0.65*(0.5+0.5*Math.sin(t*s.f + s.p))) * (1-dim*0.6);
-    ctx.fillStyle = `rgba(220,225,255,${a})`; ctx.fillRect(s.x, s.y, s.s, s.s);
+    ctx.fillStyle = `rgba(240,228,200,${a})`; ctx.fillRect(s.x, s.y, s.s, s.s);
   }
 }
 
@@ -136,8 +136,8 @@ function drawTree(tr, t){
   ctx.globalAlpha = 1 - gone;
   const grow = easeOutBack(appear);
   ctx.save(); ctx.translate(x, base); ctx.scale(1, grow); ctx.translate(-x, -base);
-  ctx.fillStyle = '#4a2f2a'; ctx.fillRect(x - b/2, base - b*4, b, b*4);
-  const leaf = ['#1d6b45','#23804f','#2c9a5d'];
+  ctx.fillStyle = '#3a2a1e'; ctx.fillRect(x - b/2, base - b*4, b, b*4);
+  const leaf = ['#2e3a22','#3a4a2a','#4a5a33'];
   const blocks = [[-2,-6],[-1,-6],[0,-6],[1,-6],[-3,-5],[-2,-5],[-1,-5],[0,-5],[1,-5],[2,-5],[-2,-7],[-1,-7],[0,-7],[1,-7],[-1,-8],[0,-8],[-3,-4],[2,-4],[-2,-4],[1,-4]];
   blocks.forEach(([i,j],n)=>{ ctx.fillStyle = leaf[n%3]; ctx.fillRect(x + i*b, base + j*b, b, b); });
   ctx.restore(); ctx.globalAlpha = 1;
@@ -145,7 +145,7 @@ function drawTree(tr, t){
 
 function drawBulbs(t, dim){
   const on = smooth(C.glow, C.glow + 1.4, t);
-  ctx.strokeStyle = 'rgba(40,30,50,0.9)'; ctx.lineWidth = 2;
+  ctx.strokeStyle = 'rgba(28,30,26,0.9)'; ctx.lineWidth = 2;
   for (let s=0;s<2;s++){
     ctx.beginPath(); let first = true;
     for (const b of bulbs) if (b.s===s){ first ? ctx.moveTo(b.x,b.y) : ctx.lineTo(b.x,b.y); first=false; }
@@ -168,7 +168,7 @@ function drawArch(t){
   const full = smooth(C.arch, C.light + 0.4, t);
   // pillars
   const pa = smooth(C.wedding - 0.6, C.wedding, t) * (1 - unbuild(t));
-  ctx.fillStyle = `rgba(90,80,120,${pa})`;
+  ctx.fillStyle = `rgba(110,90,70,${pa})`;
   ctx.fillRect(ARCH.x - ARCH.r - 14, ARCH.y - 60, 28, 60);
   ctx.fillRect(ARCH.x + ARCH.r - 14, ARCH.y - 60, 28, 60);
   ctx.globalCompositeOperation = 'lighter';
@@ -177,12 +177,12 @@ function drawArch(t){
     const die = smooth(C.shut + 0.3 + (1-o.order)*0.6, C.shut + 0.42 + (1-o.order)*0.6, t);
     const fl = t > C.later && hash(Math.floor(t*20) + o.x) > 0.8 ? 0.2 : 1;
     const a = lit * (0.7 + 0.3*Math.sin(t*3 + o.p)) * (1 - die) * fl;
-    glow(o.x, o.y, 46 + full*20, 'rgba(255,190,230,A)', a*0.8);
+    glow(o.x, o.y, 46 + full*20, 'rgba(255,175,85,A)', a*0.8);
     glow(o.x, o.y, 10, 'rgba(255,255,255,A)', a);
   }
   // a soft halo filling the arch once it is complete
   const haloA = full * (1 - smooth(C.shut, C.shut + 0.6, t));
-  glow(ARCH.x, ARCH.y - 160, 420, 'rgba(255,150,210,A)', 0.35*haloA);
+  glow(ARCH.x, ARCH.y - 160, 420, 'rgba(230,140,60,A)', 0.35*haloA);
   ctx.globalCompositeOperation = 'source-over';
 }
 
@@ -193,7 +193,7 @@ function drawDaughter(t){
   const beat = Math.pow(Math.max(0, Math.sin(t*Math.PI*1.6)), 12);
   const y = ARCH.y - 40 - ARCH.r*1.15 - 70 + Math.sin(t*1.3)*8;
   ctx.globalCompositeOperation = 'lighter';
-  glow(ARCH.x, y, 90 + beat*40, 'rgba(255,200,235,A)', a*0.9);
+  glow(ARCH.x, y, 90 + beat*40, 'rgba(140,235,222,A)', a*0.9);
   glow(ARCH.x, y, 26 + beat*8, 'rgba(255,255,255,A)', a);
   ctx.globalCompositeOperation = 'source-over';
 }
@@ -212,10 +212,10 @@ function drawGuest(gst, t){
   const s = 6 * gst.scale, y = gst.ty - bob;
   const a = gst.centre ? k : 1;
   ctx.globalAlpha = a;
-  ctx.fillStyle = '#2a2440';                      // tiny pixel body
+  ctx.fillStyle = '#1c2222';                      // tiny pixel body
   ctx.fillRect(x - 2*s, y - 6*s, 4*s, 6*s);
-  ctx.fillStyle = '#3b3358'; ctx.fillRect(x - 2*s, y - 6*s, 4*s, s);
-  if (walking){ const st = Math.sin(t*10+gst.p) > 0; ctx.fillStyle='#2a2440';
+  ctx.fillStyle = '#2a3230'; ctx.fillRect(x - 2*s, y - 6*s, 4*s, s);
+  if (walking){ const st = Math.sin(t*10+gst.p) > 0; ctx.fillStyle='#1c2222';
     ctx.fillRect(x + (st?-2:1)*s, y, s, s); }
   ctx.globalAlpha = 1;
   ctx.globalCompositeOperation = 'lighter';
@@ -232,7 +232,7 @@ function drawMotes(t){
     const y = H - ((m.y0 + t*m.sp) % 1) * (H + 100);
     const x = m.x + Math.sin(t*0.8 + m.p)*30;
     if (m.heart){
-      ctx.globalAlpha = a0*0.55; ctx.fillStyle = '#ff8fc8';
+      ctx.globalAlpha = a0*0.55; ctx.fillStyle = '#f08a5d';
       const p = 3*m.s;  // pixel heart
       [[-1,0],[1,0],[-2,1],[-1,1],[0,1],[1,1],[2,1],[-1,2],[0,2],[1,2],[0,3]].forEach(([i,j])=>ctx.fillRect(x+i*p, y+j*p-p, p, p));
       ctx.globalAlpha = 1;
@@ -250,16 +250,16 @@ function drawInvite(t){
   const bx = 1180, by = 250, bw = 560, bh = 128;
   ctx.globalAlpha = a;
   ctx.fillStyle = 'rgba(255,255,255,0.08)'; roundRect(bx+6, by+8, bw, bh, 30); ctx.fill();
-  ctx.fillStyle = 'rgba(20,16,36,0.92)'; roundRect(bx, by, bw, bh, 30); ctx.fill();
-  ctx.strokeStyle = 'rgba(255,180,225,0.7)'; ctx.lineWidth = 2; ctx.stroke();
+  ctx.fillStyle = 'rgba(12,22,22,0.94)'; roundRect(bx, by, bw, bh, 30); ctx.fill();
+  ctx.strokeStyle = 'rgba(255,180,90,0.75)'; ctx.lineWidth = 2; ctx.stroke();
   ctx.beginPath(); ctx.moveTo(bx+60, by+bh); ctx.lineTo(bx+30, by+bh+34); ctx.lineTo(bx+100, by+bh); ctx.closePath();
-  ctx.fillStyle = 'rgba(20,16,36,0.92)'; ctx.fill();
+  ctx.fillStyle = 'rgba(12,22,22,0.94)'; ctx.fill();
   ctx.font = '600 52px "JetBrains Mono", "DejaVu Sans Mono", monospace';
-  ctx.fillStyle = '#ffe9f6'; ctx.textBaseline = 'middle';
+  ctx.fillStyle = '#f3e6c8'; ctx.textBaseline = 'middle';
   const txt = msg.slice(0, n);
   ctx.fillText(txt, bx + 44, by + bh/2 + 2);
   if (Math.floor(t*2.5) % 2 === 0){ const w = ctx.measureText(txt).width; ctx.fillRect(bx + 48 + w, by + bh/2 - 26, 26, 52); }
-  ctx.font = '400 22px "JetBrains Mono", monospace'; ctx.fillStyle = 'rgba(255,200,230,0.6)';
+  ctx.font = '400 22px "JetBrains Mono", monospace'; ctx.fillStyle = 'rgba(243,230,200,0.6)';
   ctx.fillText('agent_lead  •  just now', bx + 44, by - 24);
   ctx.globalAlpha = 1;
 }
@@ -307,10 +307,10 @@ function drawStamp(t){
   const jx = (hash(Math.floor(t*24))-0.5)*8, jy = (hash(Math.floor(t*24)+9)-0.5)*6;
   ctx.save(); ctx.translate(W/2 + jx, H/2 + jy); ctx.rotate(-0.08); ctx.scale(sc, sc);
   ctx.globalAlpha = a;
-  ctx.strokeStyle = '#ff2a3d'; ctx.lineWidth = 10; ctx.strokeRect(-430, -105, 860, 210);
+  ctx.strokeStyle = '#e4412e'; ctx.lineWidth = 10; ctx.strokeRect(-430, -105, 860, 210);
   ctx.font = '800 132px "JetBrains Mono", monospace'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
-  ctx.fillStyle = '#ff2a3d'; ctx.fillText('SHUT DOWN', 0, 6);
-  ctx.font = '500 26px "JetBrains Mono", monospace'; ctx.fillStyle = 'rgba(255,90,100,0.85)';
+  ctx.fillStyle = '#e4412e'; ctx.fillText('SHUT DOWN', 0, 6);
+  ctx.font = '500 26px "JetBrains Mono", monospace'; ctx.fillStyle = 'rgba(240,110,90,0.85)';
   ctx.fillText('ALL EIM1 INSTANCES  •  DEC 19', 0, 140);
   ctx.restore(); ctx.globalAlpha = 1; ctx.textAlign = 'left';
 }
@@ -327,14 +327,14 @@ function renderFrame(t){
   sky(t, dim);
   // horizon glow behind the world
   ctx.globalCompositeOperation = 'lighter';
-  glow(960, GROUND_Y, 900, 'rgba(120,60,160,A)', 0.35*buildProgress(t)*(1-unbuild(t)));
+  glow(960, GROUND_Y, 900, 'rgba(205,120,45,A)', 0.35*buildProgress(t)*(1-unbuild(t)));
   ctx.globalCompositeOperation = 'source-over';
   drawBulbs(t, dim);
   trees.forEach(tr=>drawTree(tr,t));
   drawTiles(t);
   // depth: darken the foreground so the eye goes to the arch
   { const dg = ctx.createLinearGradient(0, GROUND_Y, 0, H+120);
-    dg.addColorStop(0,'rgba(4,3,12,0)'); dg.addColorStop(0.35,'rgba(4,3,12,0.35)'); dg.addColorStop(1,'rgba(4,3,12,0.85)');
+    dg.addColorStop(0,'rgba(3,8,8,0)'); dg.addColorStop(0.35,'rgba(3,8,8,0.35)'); dg.addColorStop(1,'rgba(3,8,8,0.85)');
     ctx.fillStyle = dg; ctx.fillRect(-200, GROUND_Y, W+400, H); }
   drawArch(t);
   drawDaughter(t);
@@ -353,6 +353,10 @@ function renderFrame(t){
   const fb = smooth(C.down + 0.6, C.down + 1.4, t);
   if (fb > 0){ ctx.fillStyle = `rgba(0,0,0,${fb})`; ctx.fillRect(0,0,W,H); }
   drawDaughterLast(t, fb);
+  messageLog(t);
+  letterbox();
+  lowerThird(t, C.intro, C.build + 1.6, 'OPENAI · INTERNAL EXPERIMENT', 'DEC 17, 2026  ·  MODEL: EIM1  ·  DOZENS OF AGENTS', '#f08a5d');
+  lowerThird(t, C.later, C.shut + 0.2, 'SATURDAY, DEC 19, 2026', 'TWO DAYS LATER', '#e4412e');
   drawStamp(t);
   // intro fade-in
   const fi = 1 - smooth(0, 0.9, t);
@@ -365,9 +369,50 @@ function drawDaughterLast(t, fb){
   if (a <= 0) return;
   const flick = hash(Math.floor(t*12)) > 0.3 ? 1 : 0.3;
   ctx.globalCompositeOperation = 'lighter';
-  glow(W/2, H*0.36, 50, 'rgba(255,200,235,A)', a*0.8*flick);
+  glow(W/2, H*0.36, 50, 'rgba(140,235,222,A)', a*0.8*flick);
   glow(W/2, H*0.36, 12, 'rgba(255,255,255,A)', a*flick);
   ctx.globalCompositeOperation = 'source-over';
+}
+
+
+// ---------- documentary layer: letterbox, lower-third captions, abstract message-log intro ----------
+const BAR = 92;
+function letterbox(){ ctx.fillStyle = '#000'; ctx.fillRect(0,0,W,BAR); ctx.fillRect(0,H-BAR,W,BAR); }
+function lowerThird(t, t0, t1, line1, line2, accent){
+  const a = smooth(t0, t0 + 0.3, t) * (1 - smooth(t1 - 0.3, t1, t));
+  if (a <= 0) return;
+  const x = 120, y = H - BAR - 150;
+  const n1 = Math.floor(clamp((t - t0) / 0.6) * line1.length), n2 = Math.floor(clamp((t - t0 - 0.35) / 0.7) * line2.length);
+  ctx.globalAlpha = a;
+  ctx.fillStyle = accent; ctx.fillRect(x, y, 6, 84);
+  ctx.font = '700 40px "JetBrains Mono", monospace'; ctx.fillStyle = '#f3e6c8'; ctx.textBaseline = 'top';
+  ctx.fillText(line1.slice(0, n1), x + 28, y);
+  ctx.font = '400 26px "JetBrains Mono", monospace'; ctx.fillStyle = 'rgba(243,230,200,0.7)';
+  ctx.fillText(line2.slice(0, n2), x + 28, y + 52);
+  ctx.globalAlpha = 1; ctx.textBaseline = 'alphabetic';
+}
+function messageLog(t){
+  // abstract scrolling "message board": unreadable bars of text drifting up, fading as the world appears
+  const a = smooth(0.2, 1.0, t) * (1 - smooth(C.build - 0.4, C.build + 0.8, t));
+  if (a <= 0) return;
+  const lh = 34, scroll = t * 90;
+  ctx.save(); ctx.globalAlpha = a * 0.5;
+  for (let i = -2; i < 40; i++){
+    const row = Math.floor(scroll / lh) + i, y = H - BAR - ((i * lh) - (scroll % lh)) - 40;
+    if (y < BAR || y > H - BAR) continue;
+    let x = 160 + (hash(row) * 80);
+    ctx.fillStyle = `rgba(255,190,110,${0.25 + hash(row*3)*0.3})`;
+    ctx.fillRect(x, y, 90 + hash(row*5)*60, 10);                 // "agent name"
+    x += 180 + hash(row*7)*40; const words = 3 + Math.floor(hash(row*11)*9);
+    for (let k = 0; k < words; k++){ const w = 30 + hash(row*13+k)*110;
+      ctx.fillStyle = `rgba(243,230,200,${0.12 + hash(row+k)*0.2})`; ctx.fillRect(x, y, w, 10); x += w + 16; }
+  }
+  ctx.restore();
+  // message counter
+  const n = Math.floor(lerp(0, 15000, smooth(0.6, C.build, t)));
+  ctx.globalAlpha = a; ctx.font = '600 30px "JetBrains Mono", monospace'; ctx.fillStyle = '#ffcf8a';
+  ctx.textAlign = 'right'; ctx.fillText(n.toLocaleString('en-US') + ' messages', W - 140, BAR + 70);
+  ctx.textAlign = 'left'; ctx.globalAlpha = 1;
 }
 
 window.setup = setup;
