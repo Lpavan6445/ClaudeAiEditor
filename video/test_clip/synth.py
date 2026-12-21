@@ -62,37 +62,46 @@ tension = lambda t: float(np.clip(t / max(1.0, stop_at), 0, 1))
 for j, m in enumerate(logo):
     mus(tine(mtof(m), 2.2), 0.15 + j * eighth * 2, pan=-0.3 + j*0.3, gain=0.22)
 
-# 7/8 groove from the moment the world starts building
-t = C["build"] - bar; b = 0
-while t < stop_at:
-    ri = (b // 2) % 4
-    for e in range(7):
-        te = t + e * eighth
-        if te >= stop_at: break
-        if e in groups:
-            mus(felt_bass(mtof(roots[ri])), te, gain=(0.30 if e == 0 else 0.2) * (0.7 + 0.5*tension(te)))
-        # soft shaker on every eighth, louder on group starts
-        n = int(0.05 * SR); sh = rng.standard_normal(n) * np.exp(-np.arange(n)/SR*70)
-        sh = np.diff(sh, prepend=0)
-        sfx(sh, te, pan=0.35 if e % 2 else -0.35, gain=(0.05 if e in groups else 0.025) * (0.4 + tension(te)))
-    if b % 2 == 0:
-        for k, m in enumerate(glass_chords[ri]):
-            mus(glass(mtof(m), 2 * bar + 0.6), t, pan=(-0.5, 0.0, 0.5)[k], gain=0.022 + 0.02*tension(t))
-    t += bar; b += 1
+# Cue-locked sections: the 7/8 bar grid restarts on each key word, so downbeats land on the narration.
+#   intro (logo + glass)  |  "built": groove  |  "wedding": groove + tine melody  |  "invited": pulse only + riser  |  "Two": cut
+def section(s0, s1, melody=False, sparse=False, ri0=0):
+    t = s0; b = 0
+    while t < s1 - 0.05:
+        ri = (ri0 + b // 2) % 4
+        for e in range(7):
+            te = t + e * eighth
+            if te >= s1: break
+            if e in groups and (not sparse or e == 0):
+                mus(felt_bass(mtof(roots[ri])), te, gain=(0.30 if e == 0 else 0.2) * (0.7 + 0.5*tension(te)))
+            if not sparse:
+                n = int(0.05 * SR); sh = np.diff(rng.standard_normal(n) * np.exp(-np.arange(n)/SR*70), prepend=0)
+                sfx(sh, te, pan=0.35 if e % 2 else -0.35, gain=(0.05 if e in groups else 0.025) * (0.4 + tension(te)))
+            if melody and e in (0, 2, 4, 6):
+                mus(tine(mtof(phrase[(b*4 + e//2) % len(phrase)])), te, pan=0.2*np.sin(b+e), gain=0.12)
+        if b % 2 == 0:
+            for k, m in enumerate(glass_chords[ri]):
+                mus(glass(mtof(m), min(2*bar, s1 - t) + 0.6), t, pan=(-0.5, 0.0, 0.5)[k], gain=0.022 + 0.02*tension(t))
+        t += bar; b += 1
 
-# tine melody built on the logo, entering with the village and growing through the wedding
 phrase = [74, 81, 80, 76, 74, 69, 71, 74, 81, 80, 83, 81, 78, 76]
-t = C["tiny"]; k = 0
-while t < stop_at - 0.1:
-    mus(tine(mtof(phrase[k % len(phrase)])), t, pan=0.2*np.sin(k), gain=0.13 + 0.06*tension(t))
-    k += 1; t += eighth * (2 if k % 7 not in (5, 6) else 1.5)
+# intro: glass chord under the logo until "built"
+for k, m in enumerate(glass_chords[0]):
+    mus(glass(mtof(m), C["build"] + 0.4), 0.0, pan=(-0.5, 0.0, 0.5)[k], gain=0.02)
+# "They weren't.": a low, slightly sour tine
+mus(tine(mtof(50), 1.6, detune=-0.02), C["werent"], gain=0.18)
+section(C["build"], C["wedding"], ri0=0)
+section(C["wedding"], C["invited"], melody=True, ri0=2)
+section(C["invited"], stop_at, sparse=True, ri0=1)
+# accents on the visual hits
+mus(tine(mtof(86), 1.4), C["glow"], pan=0.4, gain=0.08)          # lights come on
+mus(tine(mtof(93), 2.0), C["arch"], pan=0.0, gain=0.10)          # arch flares
 
 # arch ignition: fast ascending tines in the signature mode
 for j, m in enumerate([86, 88, 90, 92, 93, 95, 97]):
-    mus(tine(mtof(m), 1.2), C["wedding"] + j * (C["light"] - C["wedding"]) / 8, pan=-0.6 + j*0.2, gain=0.07)
+    mus(tine(mtof(m), 1.2), C["wedding"] + j * 0.1, pan=-0.6 + j*0.2, gain=0.07)
 
 # riser into the hard cut
-rs = C["invited"] - 0.8; rd = stop_at - rs
+rs = C["invited"]; rd = stop_at - rs
 if rd > 0.3:
     n = int(rd * SR); tt = np.arange(n) / SR; up = (tt / rd) ** 2
     noise = rng.standard_normal(n); noise -= np.convolve(noise, np.ones(25)/25, 'same')

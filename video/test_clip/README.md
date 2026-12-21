@@ -3,12 +3,13 @@
 Everything is drawn and synthesised in code. No AI image generation was used.
 
 **Voiceover:** ElevenLabs, voice "p1", model eleven_v4, in a plain documentary script.
-`tighten.py` cuts pauses over 0.14 s and speeds the read up 7% with pitch preserved. It also remaps the word timestamps to match.
+`tighten.py` cuts pauses over 0.24 s and keeps the natural speaking speed. It also remaps the word timestamps to match.
 
 **Versions:**
 - v1: the conversational read.
 - v2: the first documentary cut.
-- v3 (current): plain-English documentary script, signature look and sound.
+- v3: plain-English documentary script, signature look and sound.
+- v4 (current): natural speaking speed, visuals and music beats locked to key words, music sitting well under the voice.
 
 **Signature look:** a petrol-teal night with warm amber light and olive ground. Text is bone white and alerts use a single signal red. The "daughter" orb is teal. There is no neon purple.
 

@@ -85,7 +85,7 @@ function setup(tl){
     for (let j=0;j<n;j++){
       const side = j < n/2 ? -1 : 1;
       let tx = 960 + side*(110 + (Math.abs(j - (n-1)/2) - 0.5) * (spread/n));
-      guests.push({tx, ty:y, sx: side<0 ? -80 - R()*300 : W+80+R()*300, delay: R()*1.6 + row*0.25,
+      guests.push({tx, ty:y, sx: side<0 ? -60 - R()*200 : W+60+R()*200, delay: R()*0.5 + row*0.12,
                    col: heads[Math.floor(R()*heads.length)], p: R()*6.28, scale: 1 - row*0.06 + 0.12, id:k++});
     }
   }
@@ -107,7 +107,7 @@ function sky(t, dim){
   }
 }
 
-function buildProgress(t){ return smooth(C.build, C.tiny + 2.2, t); }
+function buildProgress(t){ return smooth(C.build - 0.05, C.build + 1.3, t); }
 function unbuild(t){ return smooth(C.shut + 0.05, C.down + 0.9, t); }   // world falling apart
 
 function drawTiles(t){
@@ -129,7 +129,7 @@ function drawTiles(t){
 }
 
 function drawTree(tr, t){
-  const appear = smooth(C.tiny + tr.k*1.2, C.tiny + tr.k*1.2 + 0.6, t);
+  const appear = smooth(C.build + 0.5 + tr.k*0.6, C.build + 0.85 + tr.k*0.6, t);
   const gone = smooth(C.shut + 0.2 + tr.k*0.4, C.shut + 0.6 + tr.k*0.4, t);
   if (appear <= 0 || gone >= 1) return;
   const b = 18*tr.s, x = tr.x, base = GROUND_Y;
@@ -144,7 +144,7 @@ function drawTree(tr, t){
 }
 
 function drawBulbs(t, dim){
-  const on = smooth(C.glow, C.glow + 1.4, t);
+  const on = smooth(C.glow - 0.05, C.glow + 0.9, t);
   ctx.strokeStyle = 'rgba(28,30,26,0.9)'; ctx.lineWidth = 2;
   for (let s=0;s<2;s++){
     ctx.beginPath(); let first = true;
@@ -164,10 +164,10 @@ function drawBulbs(t, dim){
 }
 
 function drawArch(t){
-  const ign = smooth(C.wedding - 0.2, C.light + 0.2, t);
-  const full = smooth(C.arch, C.light + 0.4, t);
+  const ign = smooth(C.wedding - 0.05, C.wedding + 0.7, t);
+  const full = smooth(C.arch - 0.1, C.arch + 0.25, t);
   // pillars
-  const pa = smooth(C.wedding - 0.6, C.wedding, t) * (1 - unbuild(t));
+  const pa = smooth(C.wedding - 0.3, C.wedding, t) * (1 - unbuild(t));
   ctx.fillStyle = `rgba(110,90,70,${pa})`;
   ctx.fillRect(ARCH.x - ARCH.r - 14, ARCH.y - 60, 28, 60);
   ctx.fillRect(ARCH.x + ARCH.r - 14, ARCH.y - 60, 28, 60);
@@ -199,8 +199,8 @@ function drawDaughter(t){
 }
 
 function drawGuest(gst, t){
-  const start = gst.centre ? C.wedding + 0.1 : C.dozens + gst.delay;
-  const k = gst.centre ? smooth(start, start + 0.8, t) : smooth(start, start + 2.4, t);
+  const start = gst.centre ? C.wedding : C.dozens - 0.1 + gst.delay;
+  const k = gst.centre ? smooth(start, start + 0.5, t) : smooth(start, start + 1.3, t);
   if (k <= 0) return;
   const gone = smooth(C.shut + 0.1 + hash(gst.id)*0.9, C.shut + 0.16 + hash(gst.id)*0.9, t);
   if (gone >= 1) return;
@@ -243,10 +243,10 @@ function drawMotes(t){
 
 function drawInvite(t){
   // screen-space chat bubble typing "You're invited."
-  const t0 = C.invited - 0.15, msg = "You're invited.";
+  const t0 = C.invited - 0.1, msg = "You're invited.";
   const a = smooth(t0, t0 + 0.25, t) * (1 - smooth(C.later - 0.1, C.later + 0.05, t));
   if (a <= 0) return;
-  const n = Math.floor(clamp((t - t0 - 0.2) / 0.9) * msg.length);
+  const n = Math.floor(clamp((t - t0 - 0.1) / 0.6) * msg.length);
   const bx = 1180, by = 250, bw = 560, bh = 128;
   ctx.globalAlpha = a;
   ctx.fillStyle = 'rgba(255,255,255,0.08)'; roundRect(bx+6, by+8, bw, bh, 30); ctx.fill();
@@ -393,7 +393,7 @@ function lowerThird(t, t0, t1, line1, line2, accent){
 }
 function messageLog(t){
   // abstract scrolling "message board": unreadable bars of text drifting up, fading as the world appears
-  const a = smooth(0.2, 1.0, t) * (1 - smooth(C.build - 0.4, C.build + 0.8, t));
+  const a = smooth(0.2, 1.0, t) * (1 - smooth(C.build + 0.2, C.build + 1.0, t));
   if (a <= 0) return;
   const lh = 34, scroll = t * 90;
   ctx.save(); ctx.globalAlpha = a * 0.5;
@@ -409,9 +409,13 @@ function messageLog(t){
   }
   ctx.restore();
   // message counter
-  const n = Math.floor(lerp(0, 15000, smooth(0.6, C.build, t)));
+  const n = Math.floor(lerp(0, 15000, smooth(0.4, C.werent, t)));
   ctx.globalAlpha = a; ctx.font = '600 30px "JetBrains Mono", monospace'; ctx.fillStyle = '#ffcf8a';
   ctx.textAlign = 'right'; ctx.fillText(n.toLocaleString('en-US') + ' messages', W - 140, BAR + 70);
+  const fa = smooth(C.werent - 0.05, C.werent + 0.05, t);
+  if (fa > 0){ const blink = (t - C.werent) < 0.5 && Math.floor((t - C.werent) * 10) % 2 === 1 ? 0.35 : 1;
+    ctx.globalAlpha = a * fa * blink; ctx.font = '700 34px "JetBrains Mono", monospace'; ctx.fillStyle = '#e4412e';
+    ctx.fillText('CHIP TESTS: FAILING  ✕', W - 140, BAR + 118); }
   ctx.textAlign = 'left'; ctx.globalAlpha = 1;
 }
 

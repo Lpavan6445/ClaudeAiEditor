@@ -3,7 +3,7 @@ then speeds speech up by TEMPO (pitch preserved, via ffmpeg atempo). Word timest
 Usage: python3 tighten.py in.mp3 words_raw.json out.wav words_out.json"""
 import sys, json, wave, subprocess, numpy as np
 src, wj, out, wout = sys.argv[1:5]
-SR, MAXGAP, TEMPO, THR = 44100, 0.14, 1.07, 0.006
+SR, MAXGAP, TEMPO, THR = 44100, 0.24, 1.0, 0.006
 tmp = out + ".tmp.wav"
 subprocess.run(["ffmpeg", "-loglevel", "error", "-y", "-i", src, "-ar", str(SR), "-ac", "1", tmp], check=True)
 w = wave.open(tmp); x = np.frombuffer(w.readframes(w.getnframes()), "<i2").astype(float) / 32768; w.close()

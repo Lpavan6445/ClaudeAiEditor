@@ -8,7 +8,7 @@ LEAD, TAIL = 0.6, 2.6
 words = {}
 for w, t in json.load(open(wfile)):
     words.setdefault(re.sub(r"[^\w]", "", w), t + LEAD)     # first occurrence wins
-cue_words = {"intro": "The", "build": "built", "tiny": "village", "glow": "website", "wedding": "wedding",
+cue_words = {"intro": "The", "werent": "werent", "build": "built", "glow": "village", "tiny": "visit", "wedding": "wedding",
              "dozens": "dozens", "arch": "arch", "light": "Then", "chills": "Then",
              "invited": "invited", "human": "employee", "later": "Two", "openai": "started",
              "shut": "switched", "down": "off"}
