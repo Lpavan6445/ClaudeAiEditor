@@ -1,0 +1,226 @@
+<!DOCTYPE html>
+<html><head><meta charset="utf-8">
+<style>html,body{margin:0;background:#000;overflow:hidden}canvas{display:block}</style>
+<script type="importmap">{"imports":{"three":"./node_modules/three/build/three.module.js","three/addons/":"./node_modules/three/examples/jsm/"}}</script>
+</head><body>
+<script type="module">
+import { THREE, W, H, ctx, scene, camera, fogU, lensU, dof, bloom, makeBokeh, makeLines, makeCard, draw } from './engine.js';
+
+const MONO = '"JetBrains Mono","DejaVu Sans Mono",monospace', SERIF = '"Bitstream Charter","DejaVu Serif",serif';
+const BONE = '#f3e6c8', AMBER = '#ffbe6e', RED = '#e4412e', CORAL = '#f08a5d';
+const clamp = (x,a=0,b=1)=>Math.max(a,Math.min(b,x)), lerp = (a,b,k)=>a+(b-a)*k;
+const smooth = (a,b,x)=>{ const k = clamp((x-a)/(b-a)); return k*k*(3-2*k); };
+const easeOut = k=>1-Math.pow(1-clamp(k),3), easeInOut = k=>{ k = clamp(k); return k<.5 ? 4*k*k*k : 1-Math.pow(-2*k+2,3)/2; };
+const easeOutBack = k=>{ const c1=1.70158,c3=c1+1; return 1+c3*Math.pow(k-1,3)+c1*Math.pow(k-1,2); };
+const win = (t,a,b,fi=0.3,fo=0.3)=>smooth(a,a+fi,t)*(1-smooth(b-fo,b,t));
+function hash(n){ const s=Math.sin(n*127.1)*43758.5453; return s-Math.floor(s); }
+function rngFrom(seed){ return function(){ seed |= 0; seed = seed + 0x6D2B79F5 | 0; let t = Math.imul(seed ^ seed >>> 15, 1 | seed);
+  t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; }; }
+let TL, CU, G, CH = {};
+const c = k=>{ const v = CU[k]; if (v === undefined) throw new Error('cue ' + k); return v; };
+
+// ---------- 2D typography helpers (overlay canvas, transparent) ----------
+function text(s, x, y, font, col, a=1, align='left', base='middle', g=ctx){
+  if (a <= 0.003) return; g.globalAlpha = clamp(a); g.font = font; g.fillStyle = col; g.textAlign = align; g.textBaseline = base;
+  g.fillText(s, x, y); g.globalAlpha = 1; g.textAlign = 'left'; g.textBaseline = 'alphabetic'; }
+const typed = (s,t,t0,dur)=>s.slice(0, Math.floor(clamp((t-t0)/dur)*s.length));
+function spaced(s, x, y, font, col, a, sp, align='center'){ ctx.font = font; ctx.letterSpacing = sp + 'px'; text(s, x, y, font, col, a, align); ctx.letterSpacing = '0px'; }
+function lowerThird(t, t0, t1, l1, l2, accent=CORAL){
+  const a = win(t, t0, t1); if (a <= 0) return;
+  const x = 130, y = H - 92 - 160, wipe = easeOut(smooth(t0, t0 + 0.5, t));
+  ctx.globalAlpha = a*0.55; const gr = ctx.createLinearGradient(x, 0, x + 900, 0); gr.addColorStop(0, 'rgba(0,0,0,0.75)'); gr.addColorStop(1, 'rgba(0,0,0,0)');
+  ctx.fillStyle = gr; ctx.fillRect(x - 20, y - 14, 900*wipe, 118); ctx.globalAlpha = a;
+  ctx.fillStyle = accent; ctx.fillRect(x, y, 5, 90*wipe); ctx.globalAlpha = 1;
+  spaced(typed(l1, t, t0 + 0.1, 0.5), x + 28, y + 24, `700 40px ${MONO}`, BONE, a, 2, 'left');
+  spaced(typed(l2, t, t0 + 0.4, 0.6), x + 28, y + 70, `500 24px ${MONO}`, 'rgba(243,230,200,0.7)', a, 3, 'left');
+}
+function stamp(t, t0, t1, big, small, rot, x, y, size=150){
+  const a = smooth(t0, t0 + 0.04, t)*(1 - smooth(t1 - 0.3, t1, t)); if (a <= 0) return;
+  const k = clamp((t - t0)/0.16), sc = lerp(1.9, 1, easeOutBack(k));
+  ctx.save(); ctx.translate(x, y); ctx.rotate(rot); ctx.scale(sc, sc); ctx.globalAlpha = a;
+  ctx.font = `800 ${size}px ${MONO}`; const w = ctx.measureText(big).width;
+  ctx.shadowColor = 'rgba(255,40,20,0.9)'; ctx.shadowBlur = 40;
+  ctx.strokeStyle = RED; ctx.lineWidth = size/12; ctx.strokeRect(-w/2 - 50, -size*0.78, w + 100, size*1.56);
+  ctx.fillStyle = RED; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillText(big, 0, 8);
+  ctx.shadowBlur = 0; if (small){ ctx.font = `600 ${size*0.18}px ${MONO}`; ctx.fillStyle = 'rgba(255,140,120,0.9)'; ctx.letterSpacing = '6px'; ctx.fillText(small, 0, size*1.08); ctx.letterSpacing = '0px'; }
+  ctx.restore(); ctx.globalAlpha = 1;
+}
+
+// =====================================================================================
+// 3D world: drifting dust (bokeh), agent orbs, filaments, the invitation card
+// =====================================================================================
+const R = rngFrom(20261219);
+const DUST = 1400, AG = 72;
+const dust = makeBokeh(DUST), orbs = makeBokeh(AG), links = makeLines(AG + 60);
+scene.add(dust.pts, orbs.pts, links.l);
+const dustD = [];
+const warm = [[1.0,0.72,0.42],[1.0,0.62,0.30],[0.95,0.88,0.75],[0.45,0.90,0.85]];
+for (let i = 0; i < DUST; i++){
+  const col = warm[i % 7 === 0 ? 3 : Math.floor(R()*3)];
+  dustD.push({x:(R()-.5)*60, y:(R()-.5)*34, z:-70 + R()*90, s:0.012 + R()*0.03, a:0.25 + R()*0.6, col, p:R()*6.28, sp:0.6 + R()*0.8});
+}
+const orbD = [];
+const HEADS = [[1.0,0.75,0.45],[1.0,0.6,0.3],[0.55,0.92,0.86],[0.95,0.9,0.78],[1.0,0.5,0.35]];
+for (let i = 0; i < AG; i++){
+  // agents on a tilted ring-shell around the card
+  const a = i/AG*Math.PI*2 + R()*0.08, rr = 4.2 + R()*2.6, yy = (R()-.5)*3.2;
+  orbD.push({x:Math.cos(a)*rr*1.25, y:yy + Math.sin(a)*rr*0.32, z:Math.sin(a)*rr - 0.5, col:HEADS[Math.floor(R()*5)], d:R(), p:R()*6.28,
+    wave: Math.hypot(Math.cos(a)*rr*1.25, Math.sin(a)*rr)});
+}
+const card = makeCard(3.4, 0.95, 1700, 476);
+scene.add(card.mesh);
+function paintCard(t, inv, fr, ag, a){
+  const g = card.x, w = card.c.width, h = card.c.height; g.clearRect(0, 0, w, h);
+  if (a <= 0) return;
+  g.save(); g.globalAlpha = 1;
+  // glass panel
+  g.beginPath(); g.roundRect(30, 120, w - 60, h - 150, 70);
+  const gr = g.createLinearGradient(0, 120, 0, h); gr.addColorStop(0, 'rgba(18,34,34,0.92)'); gr.addColorStop(1, 'rgba(8,16,16,0.95)');
+  g.fillStyle = gr; g.fill(); g.lineWidth = 5; g.strokeStyle = 'rgba(255,190,110,0.85)'; g.shadowColor = 'rgba(255,170,80,0.9)'; g.shadowBlur = 30; g.stroke(); g.shadowBlur = 0;
+  const s = typed("You're invited.", t, inv - 0.1, 0.7);
+  g.font = `600 150px ${MONO}`; g.fillStyle = BONE; g.textBaseline = 'middle'; g.shadowColor = 'rgba(255,220,170,0.6)'; g.shadowBlur = 18;
+  g.fillText(s, 120, 300); g.shadowBlur = 0;
+  if (t > inv - 0.1 && Math.floor(t*2.5) % 2 === 0){ const tw = g.measureText(s).width; g.fillRect(132 + tw, 236, 72, 128); }
+  // sender line: blank, scrambles on "friend", resolves on "agents"
+  let who = '', col = 'rgba(243,230,200,0.8)';
+  if (t >= fr && t < ag){ who = 'from: ' + Array.from({length: 16}, (_, i)=>'#%&@*?!<>/\\'[Math.floor(hash(i + Math.floor(t*24))*11)]).join(''); col = RED; }
+  else if (t >= ag) who = 'from: a group of AI agents';
+  g.font = `500 60px ${MONO}`; g.fillStyle = col; g.fillText(who, 60, 64);
+  g.restore();
+  card.tex.needsUpdate = true;
+}
+
+// =====================================================================================
+// Cold open director
+// =====================================================================================
+function coldOpen(t){
+  const inv = c('c0.invitation'), fr = c('c0.friend'), ag = c('c0.agents'), nv = c('c0.never'), two = c('c0.two'),
+        sh = c('c0.shut'), dn = c('c0.down'), th = c('c0.this'), ds = c('c0.disclosed'), e0 = CH.c0.end;
+  // ---- camera: drift through the dust, settle on the card, pull back through the ring on "agents", orbit ----
+  const pull = easeInOut(smooth(ag - 0.15, ag + 2.0, t));
+  const approach = easeOut(smooth(0, inv + 0.4, t));
+  const camZ = lerp(lerp(26, 5.2, approach), 13, pull) + 2.5*smooth(th, e0 + 0.5, t);
+  const orbit = pull*0.35 + 0.05*Math.sin(t*0.2) + 0.25*smooth(nv, e0, t);
+  const shake = Math.max(0, 1 - Math.abs(t - sh)/0.5)*0.12;
+  camera.position.set(Math.sin(orbit)*camZ + (hash(Math.floor(t*30))-.5)*shake, 0.4 + pull*4.2 + (hash(Math.floor(t*30)+7)-.5)*shake, Math.cos(orbit)*camZ);
+  camera.lookAt(0, 0.1, 0);
+  dof.focus.value = camera.position.length(); dof.aperture.value = lerp(1.4, 0.9, pull);
+  // ---- dust: flows toward camera; on "this is what happened" it reverses (rewind) ----
+  const flow = t*1.4 - 2.6*Math.max(0, t - th)*smooth(th, th + 0.8, t);
+  const dustOn = smooth(0, 1.2, t);
+  for (let i = 0; i < DUST; i++){ const d = dustD[i];
+    let z = ((d.z + flow*d.sp + 70) % 90 + 90) % 90 - 70;
+    dust.pos[i*3] = d.x + Math.sin(t*0.3 + d.p)*0.4; dust.pos[i*3+1] = d.y + Math.cos(t*0.25 + d.p)*0.3; dust.pos[i*3+2] = z;
+    dust.col.set(d.col, i*3); dust.size[i] = d.s; dust.alpha[i] = d.a*dustOn*(0.7 + 0.3*Math.sin(t*1.7 + d.p));
+  }
+  dust.upd();
+  // ---- agents: appear on "agents", die in a wave from the centre on "shut" ----
+  const ringOn = smooth(ag - 0.3, ag + 1.0, t);
+  for (let i = 0; i < AG; i++){ const o = orbD[i];
+    const ap = smooth(ag - 0.3 + o.d*1.2, ag + 0.1 + o.d*1.2, t);
+    const dieT = sh + 0.05 + (o.wave - 4)/2.6*0.9 + o.d*0.15;
+    const die = smooth(dieT, dieT + 0.06, t), flick = t > sh - 0.3 && t < dieT && hash(i*3 + Math.floor(t*30)) > 0.6 ? 0.3 : 1;
+    orbs.pos[i*3] = o.x; orbs.pos[i*3+1] = o.y + Math.sin(t*1.3 + o.p)*0.08; orbs.pos[i*3+2] = o.z;
+    orbs.col.set(o.col, i*3); orbs.size[i] = 0.16; orbs.alpha[i] = 1.6*ap*(1 - die)*flick*(0.85 + 0.15*Math.sin(t*3 + o.p));
+  }
+  orbs.upd();
+  // filaments: every agent to the card centre, plus some neighbour links
+  for (let i = 0; i < links.n; i++){
+    const a = orbD[i % AG], b = i < AG ? {x: 0, y: 0, z: 0} : orbD[(i*7 + 3) % AG];
+    links.pos.set([a.x, a.y, a.z, b.x, b.y, b.z], i*6);
+    const k = i % AG, dieT = sh + 0.05 + (orbD[k].wave - 4)/2.6*0.9;
+    const al = ringOn*smooth(ag + 0.2 + orbD[k].d, ag + 0.8 + orbD[k].d, t)*(1 - smooth(dieT - 0.1, dieT, t))*(i < AG ? 0.3 : 0.16);
+    links.a[i*2] = al; links.a[i*2+1] = al;
+    const cc = orbD[k].col; links.col.set([cc[0], cc[1], cc[2], 1, 0.8, 0.55], i*6);
+  }
+  links.mat.uniforms.uT.value = t; links.upd();
+  // ---- the invitation card ----
+  const ca = smooth(inv - 0.5, inv - 0.1, t)*(1 - smooth(sh - 0.05, sh + 0.2, t));
+  paintCard(t, inv, fr, ag, ca); card.mat.opacity = ca*(t > fr && t < ag && hash(Math.floor(t*20)) > 0.7 ? 0.5 : 1);
+  card.mesh.position.set(0, 0.15 + Math.sin(t*0.8)*0.04, 0); card.mesh.lookAt(camera.position); card.mesh.rotateZ(-0.03 + Math.sin(t*0.5)*0.01);
+  card.mesh.visible = ca > 0;
+  // ---- atmosphere ----
+  const red = Math.max(0, 1 - Math.abs(t - sh)/0.35);
+  fogU.uLightI.value = lerp(0.18, 0.42, smooth(inv - 0.5, inv + 0.5, t))*(1 - 0.75*smooth(sh, sh + 0.4, t)) + 0.15*smooth(th, e0, t);
+  fogU.uLightC.value.setRGB(lerp(1, 1, red), lerp(0.69, 0.18, red), lerp(0.38, 0.12, red));
+  fogU.uLight.value.set(0.62, 0.72); fogU.uDensity.value = 0.85; fogU.uLight2I.value = 0.22;
+  lensU.uCA.value = 1 + 6*red + (t > fr && t < ag ? 1.5 : 0);
+  lensU.uFadeC.value.setRGB(0.9, 0.2, 0.12); lensU.uFade.value = 0.35*Math.max(0, 1 - Math.abs(t - sh)/0.12);
+  bloom.strength = 0.7 + 0.5*red;
+  // ---- overlay typography ----
+  const ta = win(t, two - 0.1, ds + 0.4, 0.3, 0.5);
+  if (ta > 0){                                // a two-day timeline, then a rewind
+    const x0 = 560, x1 = 1360, y = 175;
+    ctx.globalAlpha = ta*0.5; ctx.fillStyle = BONE; ctx.fillRect(x0, y - 1, x1 - x0, 2); ctx.globalAlpha = 1;
+    spaced('DEC 17', x0, y + 38, `600 26px ${MONO}`, BONE, ta, 4); spaced('DEC 19', x1, y + 38, `600 26px ${MONO}`, RED, ta, 4);
+    const go = easeOut(smooth(two, sh, t)), back = easeInOut(smooth(th, th + 1.4, t));
+    const mx = x0 + (x1 - x0)*go*(1 - back);
+    ctx.globalAlpha = ta; ctx.shadowColor = AMBER; ctx.shadowBlur = 30; ctx.fillStyle = '#fff'; ctx.fillRect(mx - 3, y - 16, 6, 32); ctx.shadowBlur = 0; ctx.globalAlpha = 1;
+    if (back > 0 && back < 1) spaced('◀◀  REWIND', W/2, y - 40, `700 24px ${MONO}`, AMBER, ta*(Math.floor(t*4) % 2 ? 1 : 0.4), 6);
+  }
+  const na = win(t, nv - 0.1, sh - 0.1, 0.3, 0.2);
+  if (na > 0){ spaced('MODEL  ·  EIM1', W/2, H - 230, `700 34px ${MONO}`, CORAL, na, 8); spaced('NEVER RELEASED TO THE PUBLIC', W/2, H - 185, `500 22px ${MONO}`, 'rgba(243,230,200,0.7)', na, 6); }
+  stamp(t, dn - 0.05, th + 0.35, 'SHUT DOWN', 'EVERY AGENT  ·  DEC 19', -0.06, W/2, H/2 - 10);
+  lowerThird(t, ds - 1.5, e0 + 0.3, 'SOURCE: OPENAI', 'PRELIMINARY REPORT  ·  DECEMBER 2026');
+}
+
+// =====================================================================================
+// Title cards: embers rising through the fog, light rays from the type
+// =====================================================================================
+function titleCard(t, t0, t1, num, title, main){
+  const a = win(t, t0, t1, 0.5, 0.35);
+  camera.position.set(0, 0, 14 - (t - t0)*0.6); camera.lookAt(0, 0, -10);
+  dof.focus.value = 9; dof.aperture.value = 1.6;
+  for (let i = 0; i < DUST; i++){ const d = dustD[i];
+    const y = ((d.y + 17 + (t - t0)*0.5*d.sp) % 34) - 17;
+    dust.pos.set([d.x + Math.sin(t*0.4 + d.p)*0.6, y, d.z*0.4 - 6], i*3);
+    dust.col.set(warm[i % 5 === 0 ? 1 : 0], i*3); dust.size[i] = d.s; dust.alpha[i] = d.a*a*0.8;
+  }
+  dust.upd(); for (let i = 0; i < AG; i++) orbs.alpha[i] = 0; orbs.upd();
+  for (let i = 0; i < links.n*2; i++) links.a[i] = 0; links.upd(); card.mesh.visible = false;
+  fogU.uLight.value.set(0.5, 0.62); fogU.uLightI.value = 0.35*a; fogU.uLightC.value.set('#ffb060'); fogU.uDensity.value = 0.9; fogU.uLight2I.value = 0.15;
+  lensU.uRays.value = 0.45*a; lensU.uRayC.value.set(0.5, 0.5);
+  lensU.uCA.value = 1; bloom.strength = 0.45;
+  if (main){
+    const k = easeOut(smooth(t0, t0 + 1.2, t)), k2 = easeOut(smooth(t0 + 0.9, t0 + 1.9, t));
+    ctx.save(); ctx.translate(W/2, H/2 - 40); ctx.scale(lerp(1.08, 1, k), lerp(1.08, 1, k));
+    spaced('THE AIs GOT MARRIED.', 0, 0, `700 118px ${SERIF}`, BONE, a*k, 6); ctx.restore();
+    text('Then they had a daughter.', W/2, H/2 + 85 + (1 - k2)*16, `italic 400 62px ${SERIF}`, '#8cebde', a*k2, 'center');
+    ctx.globalAlpha = a*k2; ctx.fillStyle = RED; ctx.fillRect(W/2 - 70, H/2 + 150, 140, 3); ctx.globalAlpha = 1;
+    spaced('A TRUE STORY  ·  OPENAI  ·  DECEMBER 2026', W/2, H/2 + 200, `500 22px ${MONO}`, 'rgba(243,230,200,0.6)', a*k2, 8);
+  } else {
+    spaced('PART ' + String(num).padStart(2, '0'), W/2, H/2 - 100, `600 30px ${MONO}`, AMBER, a, 12);
+    const lw = 360*easeOut(smooth(t0, t0 + 0.8, t)); ctx.globalAlpha = a*0.7; ctx.fillStyle = AMBER; ctx.fillRect(W/2 - lw/2, H/2 - 62, lw, 2); ctx.globalAlpha = 1;
+    const k = easeOut(smooth(t0 + 0.15, t0 + 1.0, t));
+    ctx.save(); ctx.translate(W/2, H/2 + 30); ctx.scale(lerp(1.06, 1, k), lerp(1.06, 1, k));
+    spaced(title, 0, 0, `700 104px ${SERIF}`, BONE, a*k, 5); ctx.restore();
+  }
+}
+
+// =====================================================================================
+// sequencer
+// =====================================================================================
+let SEGS = [];
+function setup(tl){
+  TL = tl; CU = tl.cues; G = tl.glitches; tl.chapters.forEach(s=>CH[s.id] = s);
+  const ch = tl.chapters, mainT0 = ch[0].end + 0.35;
+  SEGS.push([0, mainT0, coldOpen]);
+  SEGS.push([mainT0, ch[1].title_at, t=>titleCard(t, mainT0, ch[1].title_at, 0, '', true)]);
+  for (let i = 1; i < ch.length; i++){ const s = ch[i];
+    if (s.title_at !== null){ const t0 = s.title_at, t1 = s.start - 0.15; SEGS.push([t0, t1, t=>titleCard(t, t0, t1, i, s.title, false)]); } }
+}
+function glitchAmount(t){ let g = 0; for (const [s,d,amp] of G) if (t >= s && t < s + d) g = Math.max(g, amp); return g; }
+function renderFrame(t){
+  ctx.setTransform(1,0,0,1,0,0); ctx.clearRect(0, 0, W, H); ctx.globalAlpha = 1;
+  lensU.uRays.value = 0; lensU.uFade.value = 0; lensU.uFadeC.value.setRGB(0,0,0); lensU.uShake.value.set(0, 0);
+  const seg = SEGS.find(s=>t >= s[0] && t < s[1]) || SEGS[SEGS.length - 1];
+  seg[2](t);
+  const d = Math.min(t - seg[0], seg[1] - t);
+  if (seg[0] > 0 && d < 0.3){ lensU.uFadeC.value.setRGB(0,0,0); lensU.uFade.value = Math.max(lensU.uFade.value, 1 - d/0.3); }
+  const ga = glitchAmount(t); lensU.uGlitch.value = ga; lensU.uSeed.value = Math.floor(t*30) % 97;
+  if (ga > 0) lensU.uShake.value.set((hash(t*31) - .5)*0.01*ga, 0);
+  lensU.uFade.value = Math.max(lensU.uFade.value, 1 - smooth(0, 0.8, t));
+  draw(t);
+}
+window.setup = setup; window.renderFrame = renderFrame; window.ready = true;
+</script></body></html>

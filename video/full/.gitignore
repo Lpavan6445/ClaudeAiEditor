@@ -2,3 +2,7 @@ narration.wav
 silent.mp4
 music.wav
 frames/
+parts/
+test3d/
+node_modules/
+*.mp4
