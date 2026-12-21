@@ -1,0 +1,16 @@
+#!/bin/bash
+# Mixes voice + score (score ducks under the voice), adds film grain and RGB-split glitches, encodes the final MP4.
+set -e
+cd "$(dirname "$0")"
+VOICE=${1:-assets/take_C.mp3}
+LATER=$(python3 -c "import json;print(json.load(open('timeline.json'))['cues']['later'])")
+GL=$(python3 -c "import json;g=json.load(open('timeline.json'))['glitches'];print('+'.join(f'between(t,{s},{s+d})' for s,d,a in g))")
+ffmpeg -y -loglevel error -i silent.mp4 -i "$VOICE" -i music.wav -filter_complex "
+[1:a]adelay=1000|1000,apad,aformat=channel_layouts=stereo,highpass=f=70,acompressor=threshold=0.1:ratio=3:attack=5:release=120,volume=1.15,asplit=2[v][vsc];
+[2:a][vsc]sidechaincompress=threshold=0.02:ratio=5:attack=15:release=450[m];
+[v][m]amix=inputs=2:duration=longest:normalize=0,loudnorm=I=-14:TP=-1.5:LRA=11[a];
+[0:v]noise=alls=4:allf=t,
+noise=alls=14:allf=t:enable='gte(t,$LATER)',
+rgbashift=rh=-14:bh=14:gv=4:enable='$GL',
+format=yuv420p[v2]" -map "[v2]" -map "[a]" -c:v libx264 -preset slow -crf 20 -maxrate 14M -bufsize 28M -c:a aac -b:a 192k -movflags +faststart -t $(python3 -c "import json;print(json.load(open('timeline.json'))['cues']['end'])") "AI wedding test clip.mp4"
+echo done
