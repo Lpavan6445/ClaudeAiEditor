@@ -18,7 +18,7 @@ const MIME = { '.html': 'text/html', '.js': 'text/javascript', '.json': 'applica
   await page.waitForFunction(() => window.ready === true);
   await page.evaluate(t => window.setup(t), tl);
   await page.evaluate(() => document.fonts.ready);
-  const grab = t => page.evaluate(t => { window.renderFrame(t); return document.querySelector('canvas').toDataURL('image/jpeg', 0.93).split(',')[1]; }, t);
+  const grab = t => page.evaluate(t => { window.renderFrame(t); return (window.out || document.querySelector('canvas')).toDataURL('image/jpeg', 0.93).split(',')[1]; }, t);
   if (process.argv[2] === '--stills') {
     const dir = process.argv[3]; fs.mkdirSync(dir, { recursive: true });
     for (const s of process.argv.slice(4)) { const t0 = Date.now(); const b = await grab(+s);

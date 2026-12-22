@@ -80,10 +80,8 @@ def section(s0, s1, melody=False, sparse=False, ri0=0, energy=1.0, shake=True, m
 
 def stinger(t0, low=50):
     """Chapter card: low tine + glass swell + a soft reversed-air whoosh into the card."""
-    sfx(tine(mtof(low), 2.4), t0 + 0.05, gain=0.16)
-    chord(glass_chords[0], t0 - 0.2, 3.0, 0.02, sfx)
-    n = int(0.9*SR); tt = np.arange(n)/SR; w = rng.standard_normal(n); w -= np.convolve(w, np.ones(30)/30, 'same')
-    sfx(w * (tt/0.9)**3 * 0.5, t0 - 0.85, gain=0.12)
+    sfx(tine(mtof(low), 2.4), t0 + 0.05, gain=0.10)           # a soft low tine marks the new chapter, no break
+    chord(glass_chords[0], t0 - 0.4, 2.6, 0.012, sfx)
 def sour(t0): mus(tine(mtof(50), 1.6, detune=-0.02), t0, gain=0.18)
 def ascend(t0, gain=0.07):
     for j, m in enumerate([86, 88, 90, 92, 93, 95, 97]): mus(tine(mtof(m), 1.2), t0 + j*0.1, pan=-0.6 + j*0.2, gain=gain)
@@ -118,17 +116,17 @@ section(C["c0.this"], c0["end"] + 0.3, sparse=True, ri0=0, energy=0.7, shake=Fal
 # ---------------- main title ----------------
 mt = c0["end"] + 0.35
 logo_hit(mt + 0.1, gain=0.26)
-chord(glass_chords[0], mt - 0.2, CH["c1"]["title_at"] - mt + 0.8, 0.035)
+chord(glass_chords[0], mt - 0.2, CH["c1"]["start"] - mt + 0.8, 0.035)
 mus(felt_bass(mtof(38), 0.6), mt + 0.1, gain=0.35)
 # ---------------- chapter cards ----------------
 for cid in ["c1", "c2", "c3", "c4", "c5", "c6"]:
-    stinger(CH[cid]["title_at"], low={"c5": 45, "c6": 43}.get(cid, 50))
+    stinger(CH[cid]["start"] - 0.35, low={"c5": 45, "c6": 43}.get(cid, 50))
 # ---------------- 1: the job (mechanical, sparse) ----------------
 c1 = CH["c1"]
 section(C["c1.dec"] - 0.05, C["c1.team"], sparse=True, ri0=0, energy=0.8, shake=False)
 section(C["c1.team"], C["c1.dull"], ri0=1, energy=0.8)
 mus(tine(mtof(86), 1.2), C["c1.board"], pan=0.3, gain=0.07)
-section(C["c1.dull"], c1["end"] + 1.2, sparse=True, ri0=2, energy=0.7)
+section(C["c1.dull"], CH["c2"]["start"] - 0.05, sparse=True, ri0=2, energy=0.7)
 for k in ["c1.optimize", "c1.tests", "c1.report"]: mus(tine(mtof(69), 0.8), C[k], pan=0.2, gain=0.08)
 # ---------------- 2: the drift (melody blooms with the poems) ----------------
 c2 = CH["c2"]
@@ -138,7 +136,7 @@ mus(tine(mtof(80), 1.6), C["c2.another"], pan=0.3, gain=0.13)
 section(C["c2.werent"], C["c2.music"], ri0=2, energy=0.85, melody=False)
 section(C["c2.music"], C["c2.goaldrift"], ri0=0, energy=0.95, melody=True)
 sour(C["c2.goaldrift"])
-section(C["c2.goaldrift"], c2["end"] + 1.2, sparse=True, ri0=3, energy=0.7, melody=True, mel=phrase_low, mgain=0.08)
+section(C["c2.goaldrift"], CH["c3"]["start"] - 0.05, sparse=True, ri0=3, energy=0.7, melody=True, mel=phrase_low, mgain=0.08)
 # ---------------- 3: the daughter (heartbeat) ----------------
 c3 = CH["c3"]
 section(c3["start"] - 0.05, C["c3.tiny"], sparse=True, ri0=1, energy=0.7, shake=False)
@@ -158,7 +156,7 @@ section(C["c4.wedding"], C["c4.headlines"], melody=True, ri0=2, energy=1.0)
 mus(tine(mtof(93), 2.0), C["c4.group"], gain=0.1)
 section(C["c4.headlines"], C["c4.invited"], sparse=True, ri0=1, energy=0.7)
 section(C["c4.invited"], C["c4.work"], melody=True, ri0=0, energy=0.9)
-section(C["c4.work"], c4["end"] + 1.0, sparse=True, ri0=3, energy=0.7, shake=False)
+section(C["c4.work"], CH["c5"]["start"] - 0.05, sparse=True, ri0=3, energy=0.7, shake=False)
 sour(C["c4.failing"])
 # ---------------- 5: the turn ----------------
 c5 = CH["c5"]
@@ -177,7 +175,7 @@ for t in np.arange(C["c5.flagged"], C["c5.never"], 0.5):      # soft two-tone al
 sfx(tine(mtof(74), 2.4, detune=-0.03), C["c5.human"], gain=0.1)
 # ---------------- 6: lights out ----------------
 c6 = CH["c6"]
-drone(c6["title_at"], c6["end"] + 1.0, 0.13, f=34.6)
+drone(c6["start"] - 1.0, c6["end"] + 1.0, 0.13, f=34.6)
 section_dark_pulse(C["c6.saturday"], C["c6.stopped"])
 pd = int(1.4*SR); tt = np.arange(pd)/SR; f = 420*np.exp(-tt*2.6) + 30
 sfx(np.sign(np.sin(2*np.pi*np.cumsum(f)/SR)) * np.exp(-tt*1.6), C["c6.stopped"], gain=0.08)

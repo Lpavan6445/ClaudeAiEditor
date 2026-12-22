@@ -7,9 +7,9 @@ import json, random, subprocess, wave, numpy as np
 
 SR, MAXGAP, THR = 44100, 0.30, 0.006
 LEAD = 0.8                      # silence before the first word
-GAP_AFTER = {"c0": 3.2,         # main title card after the cold open
-             "c1": 2.2, "c2": 2.2, "c3": 2.2, "c4": 2.6, "c5": 2.6, "c6": 3.2}
-TITLE_GAP = 3.0                 # extra room before a chapter that has a title card
+GAP_AFTER = {"c0": 2.6,         # short main-title beat after the cold open
+             "c1": 0.6, "c2": 0.6, "c3": 0.6, "c4": 0.9, "c5": 0.8, "c6": 1.0}   # a breath between chapters, no title cards
+TITLE_GAP = 0.0                 # chapters flow straight on (titles are corner labels now)
 TAIL = 7.0                      # ending: lone orb, black, sonic logo
 
 chapters = json.load(open("chapters.json"))

@@ -249,6 +249,7 @@ function chapter(id){
     if (id === 'c6') heroGrid(t, m);
     if (id === 'c7'){ const k = smooth(c('c7.nexttime') - 0.4, c('c7.nexttime') + 0.2, t); fogU.uLightI.value *= 1 - 0.8*k; }
     RENDER[id](t);
+    ctx.setTransform(1,0,0,1,0,0); chapterLabel(t, id);
   };
 }
 // Part 1: dozens of agents in 3D around the shared message board
@@ -300,32 +301,51 @@ function heroGrid(t, m){
 // sequencer
 // =====================================================================================
 let SEGS = [];
+const XF = 0.9;                       // cross-dissolve length between scenes (inside the narration's breath)
 function setup(tl){
   TL = tl; CU = tl.cues; G = tl.glitches; tl.chapters.forEach(s=>CH[s.id] = s);
   inst2d = init2d(tl).instances;
-  const ch = tl.chapters, mainT0 = ch[0].end + 0.35;
+  const ch = tl.chapters, mainT0 = ch[0].end + 0.25, titleEnd = ch[1].start - 0.15;
   SEGS.push([0, mainT0, coldOpen]);
-  SEGS.push([mainT0, ch[1].title_at, t=>titleCard(t, mainT0, ch[1].title_at, 0, '', true)]);
-  for (let i = 1; i < ch.length; i++){ const s = ch[i];
-    if (s.title_at !== null){ const t0 = s.title_at, t1 = s.start - 0.15; SEGS.push([t0, t1, t=>{ hide3d(); titleCard(t, t0, t1, i, s.title, false); }]); }
-    const next = ch[i+1];
-    const from = s.title_at !== null ? s.start - 0.15 : ch[i-1].end + 0.6;
-    const to = next ? (next.title_at !== null ? next.title_at : ch[i].end + 0.6) : tl.end + 1;
+  SEGS.push([mainT0, titleEnd, t=>{ hide3d(); titleCard(t, mainT0 - 0.3, titleEnd + 0.5, 0, '', true); }]);
+  for (let i = 1; i < ch.length; i++){ const s = ch[i], next = ch[i+1];
+    const from = i === 1 ? titleEnd : (ch[i-1].end + s.start)/2;
+    const to = next ? (s.end + next.start)/2 : tl.end + 1;
     SEGS.push([from, to, chapter(s.id)]); }
 }
+// small typed chapter label in the corner: the structure stays, the flow never stops
+function chapterLabel(t, id){
+  const s = CH[id]; if (!s.title) return;
+  const a = win(t, s.start - 0.2, s.start + 3.6, 0.3, 0.6); if (a <= 0) return;
+  const n = String(s.n).padStart(2, '0');
+  ctx.globalAlpha = a*0.9; ctx.fillStyle = AMBER; ctx.fillRect(130, 136, 4, 34); ctx.globalAlpha = 1;
+  spaced('PART ' + n, 150, 145, `600 18px ${MONO}`, AMBER, a, 5, 'left');
+  spaced(typed(s.title, t, s.start - 0.1, 0.5), 150, 168, `700 22px ${MONO}`, BONE, a, 4, 'left');
+}
 function glitchAmount(t){ let g = 0; for (const [s,d,amp] of G) if (t >= s && t < s + d) g = Math.max(g, amp); return g; }
-function renderFrame(t){
-  ctx.setTransform(1,0,0,1,0,0); ctx.clearRect(0, 0, W, H); ctx.globalAlpha = 1;
+function pass(seg, t){
+  ctx.setTransform(1,0,0,1,0,0); ctx.clearRect(0, 0, W, H); ctx.globalAlpha = 1; ctx.globalCompositeOperation = 'source-over';
   lensU.uDesat.value = 0; lensU.uScan.value = 0; lensU.uTint.value.setRGB(1, 1, 1); lensU.uGrain.value = 0.05; lensU.uCA.value = 1;
   lensU.uRays.value = 0; lensU.uFade.value = 0; lensU.uFadeC.value.setRGB(0,0,0); lensU.uShake.value.set(0, 0);
-  const seg = SEGS.find(s=>t >= s[0] && t < s[1]) || SEGS[SEGS.length - 1];
   seg[2](t);
-  const d = Math.min(t - seg[0], seg[1] - t);
-  if (seg[0] > 0 && d < 0.3){ lensU.uFadeC.value.setRGB(0,0,0); lensU.uFade.value = Math.max(lensU.uFade.value, 1 - d/0.3); }
+  ctx.setTransform(1,0,0,1,0,0); ctx.globalAlpha = 1; ctx.globalCompositeOperation = 'source-over';
   const ga = glitchAmount(t); lensU.uGlitch.value = ga; lensU.uSeed.value = Math.floor(t*30) % 97;
   if (ga > 0) lensU.uShake.value.set((hash(t*31) - .5)*0.01*ga, 0);
-  lensU.uFade.value = Math.max(lensU.uFade.value, 1 - smooth(0, 0.8, t));
+  lensU.uFade.value = Math.max(lensU.uFade.value, 1 - smooth(0, 0.8, t), smooth(TL.end - 0.6, TL.end, t));
   draw(t);
+}
+const glc = document.querySelector('canvas');
+const mix = document.createElement('canvas'); mix.width = W; mix.height = H; const mctx = mix.getContext('2d');
+function renderFrame(t){
+  let k = SEGS.findIndex(s=>t >= s[0] && t < s[1]); if (k < 0) k = SEGS.length - 1;
+  // dissolve with the neighbouring scene around each boundary
+  let a = null, b = null, mixK = 0;
+  if (k > 0 && t < SEGS[k][0] + XF/2){ a = SEGS[k-1]; b = SEGS[k]; mixK = smooth(SEGS[k][0] - XF/2, SEGS[k][0] + XF/2, t); }
+  else if (k < SEGS.length - 1 && t >= SEGS[k][1] - XF/2){ a = SEGS[k]; b = SEGS[k+1]; mixK = smooth(SEGS[k][1] - XF/2, SEGS[k][1] + XF/2, t); }
+  if (!a){ pass(SEGS[k], t); window.out = glc; return; }
+  pass(a, t); mctx.globalAlpha = 1; mctx.drawImage(glc, 0, 0);
+  pass(b, t); mctx.globalAlpha = mixK; mctx.drawImage(glc, 0, 0); mctx.globalAlpha = 1;
+  window.out = mix;
 }
 window.setup = setup; window.renderFrame = renderFrame; window.ready = true;
 </script></body></html>
