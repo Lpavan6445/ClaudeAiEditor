@@ -11,18 +11,22 @@ SEG=[
  dict(a=0,   m=[(0,5.18),(.744,5.80),(1.2,6.08),(1.51,6.34)],txt='GPT 6.3 Astra',c=G,z=1.0,push=.035),
  dict(a=1.51,m=[(1.51,7.36),(2.276,7.93),(2.75,8.16),(3.04,8.36)],txt='Fable 5.2',c=V,z=1.0,push=.035),
  dict(a=3.04,m=[(3.04,9.47),(3.808,10.12),(4.25,10.36),(4.57,10.56)],txt='Gemini Neon',c=B,z=1.0,push=.035),
- dict(a=4.57,m=[(4.57,11.84),(4.96,12.22),(5.34,12.52)],txt='Opus 5.6',c=O,z=1.0,push=.16),
- dict(a=5.34,m=[(5.34,17.53),(6.11,18.2),(6.87,18.82)],txt='Opus 5.6',c=O,z=1.03,push=.03,dance=1),
+ dict(a=4.57,m=[(4.57,32.56),(5.34,33.23)],txt='Opus 5.6',c=O,z=1.12,push=.12,snap=1),
+ dict(a=5.34,m=[(5.34,33.23),(6.11,33.88),(6.87,34.53)],txt='Opus 5.6',c=O,z=1.22,push=.04,dance=1,snap=1),
  dict(a=6.87,m=[(6.87,3000+200.1/30),(7.65,3000+213.9/30)],txt='Opus 5.6',c=O,z=1.03,push=.06,guest=1),
- dict(a=7.65,m=[(7.65,40.83),(8.42,41.5)],txt='Opus 5.6',c=O,z=1.03,push=.03,dance=1),
+ dict(a=7.65,m=[(7.65,33.23),(8.42,33.88)],txt='Opus 5.6',c=O,z=1.50,push=.05,dance=1,snap=1),
  dict(a=8.42,m=[(8.42,3000+251.1/30),(9.18,3000+264.9/30)],txt='Opus 5.6',c=O,z=1.03,push=.06,guest=1),
- dict(a=9.18,m=[(9.18,21.03),(9.94,21.63),(10.3,21.93)],txt='Opus 5.6',c=O,z=1.10,push=.08,dance=1),
+ dict(a=9.18,m=[(9.18,21.03),(9.94,21.63),(10.3,21.93)],txt='Opus 5.6',c=O,z=1.22,push=.08,dance=1),
 ]
 for i,s in enumerate(SEG): s['b']=SEG[i+1]['a'] if i+1<len(SEG) else DUR
 def seg(t):
     return max(i for i,s in enumerate(SEG) if t>=s['a']-.012)
 def src(s,t):
-    x,y=zip(*s['m']);return float(np.interp(t,x,y))
+    x,y=zip(*s['m'])
+    if s.get('snap'):   # linger on each pose at the kick, whip through the move between
+        j=max(0,min(len(x)-2,sum(t>=v for v in x)-1));u=min(1,max(0,(t-x[j])/(x[j+1]-x[j])))
+        u-=.60*np.sin(2*np.pi*u)/(2*np.pi);return float(y[j]+u*(y[j+1]-y[j]))
+    return float(np.interp(t,x,y))
 @lru_cache(16)
 def load(i):
     p=f'hi/{i:05d}.jpg'; F=cv2.imread(p) if os.path.exists(p) else cv2.resize(cv2.imread(f'src/{i+1:05d}.jpg'),None,fx=2,fy=2,interpolation=cv2.INTER_LANCZOS4)
@@ -79,7 +83,7 @@ def light(img,A,s,t,echo):
     on=1. 
     dt=t-s['a']
     if SEG.index(s)<4: on=float(np.interp(dt,[0,.034,.07,.10,.2,.45],[.25,1.7,.5,1.6,1.25,1]))
-    if SEG.index(s)==3: on*=float(np.interp(t,[4.9,5.3],[1,.25]))
+    if SEG.index(s)==3: on*=float(np.interp(t,[5.0,5.3],[1,.5]))
     if s.get('dance'): on=.62+.62*hit(t,.16)
     field=.10+.75*glowL+.62*halo
     tint=c*.86+.14
@@ -91,10 +95,11 @@ def light(img,A,s,t,echo):
     # subject
     p=img.copy()
     spill=np.clip(p[...,1]-np.maximum(p[...,0],p[...,2])-.01,0,1);p[...,1]-=spill*.9
+    er=np.clip(blur(w,7)*3.2,0,1);cap=np.minimum(p[...,1],.42*p[...,0]+.58*p[...,2]+.005);p[...,1]+=(cap-p[...,1])*er
     l=p@np.array([.3,.59,.11],np.float32)
     # exposure shaping: face key, falloff to the legs
     key=.50+.36*KEY1
-    if SEG.index(s)<4:key=key+.34*KEY2
+    if SEG.index(s)<3:key=key+.34*KEY2
     key=key*1.10
     p=p*key[...,None]
     p=np.clip(p,0,1.2);p=p+(.55*(p-.36))*p*(1.15-p)*1.5   # soft S curve
@@ -153,7 +158,7 @@ def cam(s,t):
         return z*W/1248,.5,.33,.34,r.uniform(-1,1)*12*h,r.uniform(-1,1)*12*h,0.,0.
     z=s['z']*(1+s['push']*(u if i!=3 else u**2.4))
     z*=1+(.055 if i<4 else .075)*hit(t,.11)*(1 if i!=3 else 0)
-    cx=.485;top=.195 if i<4 else .20
+    cx=.485 if i!=3 and i!=4 and i!=6 else .455;top=.195 if i<4 else .20
     dx=dy=rot=wx=0.
     if i>=4:
         h=hit(t,.14);n=int(round(t*FPS));r=np.random.RandomState(n)
@@ -193,6 +198,7 @@ def frame(n):
     im=light(x[...,:3],A,s,t,echo)
     full=np.dstack([im,A])
     ps=[cam(s,t+d) if seg(t+d)==i else cam(s,t) for d in np.linspace(-.012,.012,21)]
+    if i>=4 and not 0<=t-5.34+.012<.2: ps=[ps[10]]*21      # a kick is a step, not a move: no blur across it
     mv=max(abs(ps[0][7]-ps[-1][7])+abs(ps[10][7]),abs(ps[0][0]/ps[-1][0]-1)*900)
     ms=[matrix(p) for p in (ps if mv>5 else [ps[10]])]
     if abs(ps[10][7])>1 or abs(ps[0][7]-ps[-1][7])>1:   # whip-pan: slide + directional blur, edges streak instead of mirroring

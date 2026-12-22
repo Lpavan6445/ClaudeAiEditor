@@ -1,6 +1,6 @@
 # Label dance montage
 
-A 10-second, beat-synced 9:16 recreation: four label hits, a drop, a bounce dance with two inserts, and a hands-on-face ending.
+A 10-second, beat-synced 9:16 recreation: four label hits, an arm-swing dance through the drop with two inserts, and a hands-on-face ending.
 
 These are the scripts as run for this edit, with the timings and frame ranges specific to its footage. Run them from one work folder.
 
@@ -14,10 +14,10 @@ These are the scripts as run for this edit, with the timings and frame ranges sp
 | `fonts/IS-I.ttf` | Instrument Serif Italic (OFL) |
 
 1. `convert_upscaler.py`: builds the ONNX upscaler without needing PyTorch.
-2. `prep_footage.py mat`, then `prep_footage.py hi`: person mattes, then 2x upscale.
+2. `prep_footage.py mat`, then `prep_footage.py hi`: person mattes, then 2x upscale. Run again with `R=[(32.4,34.75)]` for the arm-swing dance.
 3. `prep_insert.py`, then `prep_insert.py esr`: undoes the insert's baked-in fades, removes its old text, adds mattes, then upscales.
 4. `fix_ending_matte.py`: extra matte passes for the ending. For this edit they were merged with the first pass (per-pixel maximum), and the insert mattes were limited to the main person.
 5. `render.py still 0.8,5.4 out.jpg` for test frames. `render.py final K N` renders chunk K of N.
 6. `mux.sh final N out.mp4`: joins the chunks and adds the music.
 
-In `render.py`, `K` holds the kick times and `SEG` holds the edit: cut times, source timings, labels and accent colors.
+In `render.py`, `K` holds the kick times and `SEG` holds the edit: cut times, source timings, labels and accent colors. `snap=1` eases a clip so each pose holds on the kick.
