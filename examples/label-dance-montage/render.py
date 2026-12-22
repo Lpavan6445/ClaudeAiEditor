@@ -3,8 +3,8 @@ import cv2,numpy as np,sys,os,subprocess
 from functools import lru_cache
 from PIL import Image,ImageDraw,ImageFont
 cv2.setNumThreads(1)
-W,H,FPS,DUR=1080,1920,30,10.28; NF=int(DUR*FPS)
-K=[.744,2.276,3.808,5.34,6.11,6.87,7.65,8.42,9.18,9.94]
+W,H,FPS,DUR=1080,1920,30,14.1; NF=int(DUR*FPS)
+K=[.744,2.276,3.808,5.34,6.11,6.87,7.65,8.42,9.18,9.94,10.72,11.49,12.25,13.01]
 # out start, anchors(out,src), label, zoom, head-anchor, style
 G,V,B,O=[np.array(c,np.float32)/255 for c in ((20,225,140),(150,75,255),(30,125,255),(255,88,34))]
 SEG=[
@@ -16,7 +16,9 @@ SEG=[
  dict(a=6.87,m=[(6.87,3000+200.1/30),(7.65,3000+213.9/30)],txt='Opus 5.6',c=O,z=1.03,push=.06,guest=1),
  dict(a=7.65,m=[(7.65,33.23),(8.42,33.88)],txt='Opus 5.6',c=O,z=1.50,push=.05,dance=1,snap=1),
  dict(a=8.42,m=[(8.42,3000+251.1/30),(9.18,3000+264.9/30)],txt='Opus 5.6',c=O,z=1.03,push=.06,guest=1),
- dict(a=9.18,m=[(9.18,21.03),(9.94,21.63),(10.3,21.93)],txt='Opus 5.6',c=O,z=1.22,push=.08,dance=1),
+ dict(a=9.18,m=[(9.18,21.03),(9.94,21.63),(10.72,22.3)],txt='Opus 5.6',c=O,z=1.22,push=.08,dance=1),
+ dict(a=10.72,m=[(10.72,31.35),(11.49,32.05),(12.25,32.62)],txt='Opus 5.6',c=O,z=1.34,push=.05,dance=1,snap=1),
+ dict(a=12.25,m=[(12.25,22.93),(13.01,23.53),(14.2,23.82)],txt='Opus 5.6',c=O,z=1.34,push=.14,dance=1),
 ]
 for i,s in enumerate(SEG): s['b']=SEG[i+1]['a'] if i+1<len(SEG) else DUR
 def seg(t):
@@ -158,7 +160,7 @@ def cam(s,t):
         return z*W/1248,.5,.33,.34,r.uniform(-1,1)*12*h,r.uniform(-1,1)*12*h,0.,0.
     z=s['z']*(1+s['push']*(u if i!=3 else u**2.4))
     z*=1+(.055 if i<4 else .075)*hit(t,.11)*(1 if i!=3 else 0)
-    cx=.485 if i!=3 and i!=4 and i!=6 else .455;top=.195 if i<4 else .20
+    cx=.485 if i not in (3,4,6,9) else .455;top=.195 if i<4 else .20
     dx=dy=rot=wx=0.
     if i>=4:
         h=hit(t,.14);n=int(round(t*FPS));r=np.random.RandomState(n)
@@ -210,20 +212,21 @@ def frame(n):
     M=np.clip(o[...,3],0,1);o=np.ascontiguousarray(o[...,:3])
     if len(ms)==1:o+=(o-cv2.GaussianBlur(o,(0,0),1.6))*.35
     o*=VIG[...,None]
+    o*=float(np.interp(t,[13.15,13.8],[1,0]))      # lights go out, the title is last to leave
     put_text(o,s,t,M)
     o=np.clip(o,0,1.6)
     br=np.clip(o-.62,0,1);o+=blur(br,12)*.16+blur(br,60)*np.array([.20,.13,.11],np.float32)
-    h=hit(t,.07,[5.34,7.65]);
+    h=hit(t,.07,[5.34,7.65,10.72,13.01]);
     if h>.05:
         d=int(round(13*h))
         if d:o=np.dstack([sh1(o[...,0],d),o[...,1],sh1(o[...,2],-d)])
-    for k,am in((5.34,.55),(7.65,.16),(9.18,.18)):
+    for k,am in((5.34,.55),(7.65,.16),(9.18,.18),(10.72,.14),(12.25,.14),(13.01,.22)):
         d=t-k
         if -.012<=d<.16:o+=(am*np.exp(-max(d,0)/.030))*(np.ones(3,np.float32)*.6+s['c']*.4)
     o=o+(.012,.012,.018)*(1-np.clip(o,0,1))           # lifted, slightly cool blacks
     o=np.where(o>.8,.8+.2*np.tanh((o-.8)/.2),o)
     l=o.mean(2,keepdims=True);o+=GR[n%5][...,None]*(.013*(1-.6*np.clip(l,0,1)))
-    if t>10.06:o*=max(0,1-(t-10.06)/.2)
+    if t>13.7:o*=max(0,1-(t-13.7)/.33)
     return (np.clip(o,0,1)*255+.5).astype(np.uint8)
 mode=sys.argv[1];QUAL=mode!='draft'
 if __name__=='__main__':
@@ -236,6 +239,7 @@ if __name__=='__main__':
         cv2.imwrite(sys.argv[3],np.vstack([np.hstack(r[j:j+4]) for j in range(0,len(r),4)])[...,::-1])
     else:
         k,n=int(sys.argv[2]),int(sys.argv[3]);a,b=NF*k//n,NF*(k+1)//n
+        if len(sys.argv)>5:a,b=int(sys.argv[4]),int(sys.argv[5])   # explicit frame range: re-render only what changed
         p=subprocess.Popen(f'ffmpeg -v error -y -f rawvideo -pix_fmt rgb24 -s {W}x{H} -r {FPS} -i - -c:v libx264 -preset fast -qp 8 -pix_fmt yuv444p {mode}_{k:02d}.mkv'.split(),stdin=subprocess.PIPE)
         for q in range(a,b):p.stdin.write(frame(q).tobytes())
         p.stdin.close();p.wait()
