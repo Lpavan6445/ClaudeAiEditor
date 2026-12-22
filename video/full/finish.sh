@@ -14,8 +14,8 @@ ffmpeg -y -loglevel error -i silent.mp4 -i narration.wav -i music.wav -filter_co
 [1:a]apad,aformat=channel_layouts=stereo,highpass=f=70,acompressor=threshold=0.1:ratio=3:attack=5:release=120,volume=1.15,asplit=2[v][vsc];
 [2:a]volume=0.42[mq];[mq][vsc]sidechaincompress=threshold=0.012:ratio=8:attack=10:release=300[m];
 [v][m]amix=inputs=2:duration=longest:normalize=0,loudnorm=I=-14:TP=-1.5:LRA=11[a];
-[0:v]noise=alls=4:allf=t,
-noise=alls=12:allf=t:enable='between(t,$TURN,$CALM)',
+[0:v]noise=alls=2:allf=t,
+noise=alls=6:allf=t:enable='between(t,$TURN,$CALM)',
 rgbashift=rh=-14:bh=14:gv=4:enable='$GL',
-format=yuv420p[v2]" -map "[v2]" -map "[a]" -c:v libx264 -preset slow -crf 20 -maxrate 14M -bufsize 28M -c:a aac -b:a 192k -movflags +faststart -t $END "$OUT"
+format=yuv420p[v2]" -map "[v2]" -map "[a]" -c:v libx264 -preset slow -crf 21 -maxrate 12M -bufsize 24M -c:a aac -b:a 192k -movflags +faststart -t $END "$OUT"
 echo "done: $OUT"

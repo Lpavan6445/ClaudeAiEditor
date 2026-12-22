@@ -10,3 +10,4 @@ node_modules/
 experiments/*/out/
 *.mov
 *.webm
+deliverables/*.mp4
