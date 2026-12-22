@@ -5,6 +5,7 @@
 </head><body>
 <script type="module">
 import { THREE, W, H, ctx, scene, camera, fogU, lensU, dof, bloom, makeBokeh, makeLines, makeCard, draw } from './engine.js';
+import { RENDER, HERO, init as init2d } from './chapters2d.js';
 
 const MONO = '"JetBrains Mono","DejaVu Sans Mono",monospace', SERIF = '"Bitstream Charter","DejaVu Serif",serif';
 const BONE = '#f3e6c8', AMBER = '#ffbe6e', RED = '#e4412e', CORAL = '#f08a5d';
@@ -197,21 +198,125 @@ function titleCard(t, t0, t1, num, title, main){
   }
 }
 
+
+// =====================================================================================
+// Chapters 1-7: per-chapter atmosphere + camera + bokeh, the v1 word-locked graphics on the overlay,
+// and two hero 3D shots (Part 1: the agents around the board; Part 6: every instance going dark)
+// =====================================================================================
+const MOOD = {
+  //      fog base A/B/C,                     fog tint,  key light (pos, colour, I),    fill (pos, colour, I),        density, bloom, dust set, dust flow
+  c1: { A:'#04080a', B:'#0b1a1d', C:'#141a18', fog:'#1b3436', L:[0.25,0.82,'#bfe8e0',0.22], L2:[0.85,0.2,'#2aa89a',0.18], d:0.75, bl:0.6, set:[2,3,2], flow:0.5 },
+  c2: { A:'#06080a', B:'#141a1a', C:'#2a2214', fog:'#3a2e1c', L:[0.7,0.7,'#ffb060',0.30], L2:[0.15,0.3,'#2aa89a',0.12], d:0.9, bl:0.7, set:[0,1,0,2], flow:0.7 },
+  c3: { A:'#03080a', B:'#08191b', C:'#14201c', fog:'#163a38', L:[0.5,0.55,'#8cebde',0.32], L2:[0.2,0.85,'#ffb060',0.10], d:0.85, bl:0.75, set:[3,3,2], flow:0.35 },
+  c4: { A:'#05090a', B:'#0c1c1d', C:'#3a2a14', fog:'#2a2a1c', L:[0.5,0.18,'#ff9a40',0.38], L2:[0.5,0.9,'#2aa89a',0.10], d:0.6, bl:0.85, set:[0,1,0,1,2], flow:0.25, rise:true },
+  c5: { A:'#030505', B:'#0a1212', C:'#101614', fog:'#1e2a2a', L:[0.5,0.85,'#d8ecea',0.14], L2:[0.1,0.2,'#e4412e',0.06], d:0.8, bl:0.5, set:[2,2,3], flow:0.2 },
+  c6: { A:'#030505', B:'#0a1414', C:'#1a1612', fog:'#1e2626', L:[0.5,0.3,'#ff9a40',0.25], L2:[0.85,0.85,'#e4412e',0.08], d:0.7, bl:0.65, set:[0,1,2], flow:0.3, rise:true },
+  c7: { A:'#020607', B:'#06171a', C:'#0c1a1a', fog:'#123236', L:[0.5,0.5,'#8cebde',0.26], L2:[0.5,0.95,'#ffb060',0.06], d:0.8, bl:0.7, set:[3,2,3], flow:0.25 },
+};
+function setMood(m, k=1){
+  fogU.uA.value.set(m.A); fogU.uB.value.set(m.B); fogU.uC.value.set(m.C); fogU.uFog.value.set(m.fog); fogU.uDensity.value = m.d;
+  fogU.uLight.value.set(m.L[0], m.L[1]); fogU.uLightC.value.set(m.L[2]); fogU.uLightI.value = m.L[3]*k;
+  fogU.uLight2.value.set(m.L2[0], m.L2[1]); fogU.uLight2C.value.set(m.L2[2]); fogU.uLight2I.value = m.L2[3]*k;
+  bloom.strength = m.bl;
+}
+function driftDust(t, m, a){
+  for (let i = 0; i < DUST; i++){ const d = dustD[i];
+    let x = d.x + Math.sin(t*0.3 + d.p)*0.6, y = d.y + Math.cos(t*0.25 + d.p)*0.4, z;
+    if (m.rise){ y = ((d.y + 17 + t*0.35*d.sp) % 34) - 17; z = d.z*0.5 - 8; }
+    else z = ((d.z + t*m.flow*d.sp + 70) % 90 + 90) % 90 - 70;
+    dust.pos.set([x, y, z], i*3); dust.col.set(warm[m.set[i % m.set.length]], i*3);
+    dust.size[i] = d.s*(m.rise ? 1.3 : 1); dust.alpha[i] = d.a*a*(0.6 + 0.4*Math.sin(t*1.7 + d.p))*(m.rise ? 1.2 : 0.8);
+  }
+  dust.upd();
+}
+function hide3d(){ for (let i = 0; i < AG; i++) orbs.alpha[i] = 0; orbs.upd(); for (let i = 0; i < links.n*2; i++) links.a[i] = 0; links.upd(); card.mesh.visible = false; grid.pts.visible = false; }
+const GRID = 14*7, grid = makeBokeh(GRID); scene.add(grid.pts);
+let inst2d = [];
+function chapter(id){
+  const m = MOOD[id];
+  return t=>{
+    const s = CH[id], local = t - s.start;
+    hide3d(); HERO.c1 = false; HERO.c6 = false;
+    lensU.uDesat.value = 0; lensU.uScan.value = 0; lensU.uTint.value.setRGB(1, 1, 1); lensU.uCA.value = 1; lensU.uGrain.value = 0.05;
+    setMood(m);
+    // camera: a slow push and a gentle sway, so the 3D bokeh layer has parallax behind the graphics
+    const z = 14 - local*0.12;
+    camera.position.set(Math.sin(t*0.11)*0.9, Math.sin(t*0.07)*0.4, z); camera.lookAt(0, 0, z - 14);
+    dof.focus.value = 10; dof.aperture.value = 1.3;
+    driftDust(t, m, smooth(s.start - 0.6, s.start + 0.6, t));
+    if (id === 'c1') heroRing(t);
+    if (id === 'c5') moodC5(t, m);
+    if (id === 'c6') heroGrid(t, m);
+    if (id === 'c7'){ const k = smooth(c('c7.nexttime') - 0.4, c('c7.nexttime') + 0.2, t); fogU.uLightI.value *= 1 - 0.8*k; }
+    RENDER[id](t);
+  };
+}
+// Part 1: dozens of agents in 3D around the shared message board
+function heroRing(t){
+  const team = c('c1.team'), doz = c('c1.dozens'), board = c('c1.board'), dull = c('c1.dull');
+  const on = win(t, team - 0.1, dull + 0.2, 0.4, 0.4); if (on <= 0) return;
+  HERO.c1 = true;
+  const orb = 0.25*Math.sin(t*0.15);
+  camera.position.set(Math.sin(orb)*13, 3.2, Math.cos(orb)*13); camera.lookAt(0, 0, 0); dof.focus.value = 13; dof.aperture.value = 1.0;
+  const ba = smooth(board - 0.3, board + 0.3, t);
+  for (let i = 0; i < AG; i++){ const o = orbD[i], st = i < 2 ? team : doz - 0.1 + o.d*1.2;
+    orbs.pos.set([o.x*1.15, o.y*1.1 + Math.sin(t*1.3 + o.p)*0.08, o.z*1.1], i*3); orbs.col.set(o.col, i*3);
+    orbs.size[i] = 0.16; orbs.alpha[i] = 1.5*on*smooth(st, st + 0.35, t)*(0.85 + 0.15*Math.sin(t*3 + o.p)); }
+  orbs.upd();
+  for (let i = 0; i < links.n; i++){ const a = orbD[i % AG], b = i < AG ? {x: 0, y: 0, z: 0} : orbD[(i*7 + 3) % AG];
+    links.pos.set([a.x*1.15, a.y*1.1, a.z*1.1, b.x*1.15, b.y*1.1, b.z*1.1], i*6);
+    const al = on*ba*(i < AG ? 0.32 : 0.14); links.a[i*2] = al; links.a[i*2+1] = al;
+    links.col.set([...a.col, 1, 0.8, 0.55], i*6); }
+  links.mat.uniforms.uT.value = t; links.upd();
+}
+// Part 5: warm village, then the cold security-camera look from "this is where it changes"
+function moodC5(t, m){
+  const chg = c('c5.changes'), k = smooth(chg - 0.1, chg + 0.5, t);
+  if (k < 1) setMood(MOOD.c4, 1 - k);
+  if (k > 0){ setMood(m, k); lensU.uTint.value.setRGB(lerp(1, 0.86, k), lerp(1, 1.0, k), lerp(1, 0.98, k)); lensU.uGrain.value = 0.05 + 0.05*k; lensU.uCA.value = 1 + 0.6*k; }
+  const flag = win(t, c('c5.flagged') - 0.1, c('c5.never') + 0.4, 0.1, 0.5);
+  fogU.uLight2I.value += 0.25*flag*(0.6 + 0.4*Math.sin(t*12));
+}
+// Part 6: every EIM1 instance as a light on a receding grid, going dark row by row
+function heroGrid(t, m){
+  const sat = c('c6.saturday'), st = c('c6.stopped'), off = c('c6.offline'), ev = c('c6.every'), sh = c('c6.shut'), pau = c('c6.paused');
+  const cold = smooth(st - 0.2, off + 0.3, t);
+  setMood(m, 1); fogU.uLightI.value = lerp(0.25, 0.05, cold); fogU.uLightC.value.set(cold > 0.5 ? '#bcd6d2' : '#ff9a40');
+  lensU.uGrain.value = 0.05 + 0.05*cold;
+  const on = win(t, ev - 0.3, pau - 0.1, 0.4, 0.3); if (on <= 0) return;
+  HERO.c6 = true; grid.pts.visible = true;
+  const push = easeInOut(smooth(ev - 0.3, pau, t));
+  camera.position.set(0, lerp(3.5, 2.2, push), lerp(15, 9.5, push)); camera.lookAt(0, -0.2, -2.5); dof.focus.value = lerp(15, 10, push); dof.aperture.value = 1.2;
+  for (let i = 0; i < GRID; i++){ const col = i % 14, row = Math.floor(i/14), d = inst2d[i];
+    const x = (col - 6.5)*0.95, zz = -row*1.25 + 2.5;
+    const offk = smooth(sh + d.o, sh + d.o + 0.05, t);
+    grid.pos.set([x, -0.5, zz], i*3); grid.col.set(offk > 0.5 ? [0.25, 0.25, 0.23] : [1.0, 0.72, 0.42], i*3);
+    grid.size[i] = 0.15; grid.alpha[i] = on*(offk > 0.5 ? 0.3 : 2.0*(0.8 + 0.2*Math.sin(t*3 + d.p)));
+  }
+  grid.upd();
+}
+
 // =====================================================================================
 // sequencer
 // =====================================================================================
 let SEGS = [];
 function setup(tl){
   TL = tl; CU = tl.cues; G = tl.glitches; tl.chapters.forEach(s=>CH[s.id] = s);
+  inst2d = init2d(tl).instances;
   const ch = tl.chapters, mainT0 = ch[0].end + 0.35;
   SEGS.push([0, mainT0, coldOpen]);
   SEGS.push([mainT0, ch[1].title_at, t=>titleCard(t, mainT0, ch[1].title_at, 0, '', true)]);
   for (let i = 1; i < ch.length; i++){ const s = ch[i];
-    if (s.title_at !== null){ const t0 = s.title_at, t1 = s.start - 0.15; SEGS.push([t0, t1, t=>titleCard(t, t0, t1, i, s.title, false)]); } }
+    if (s.title_at !== null){ const t0 = s.title_at, t1 = s.start - 0.15; SEGS.push([t0, t1, t=>{ hide3d(); titleCard(t, t0, t1, i, s.title, false); }]); }
+    const next = ch[i+1];
+    const from = s.title_at !== null ? s.start - 0.15 : ch[i-1].end + 0.6;
+    const to = next ? (next.title_at !== null ? next.title_at : ch[i].end + 0.6) : tl.end + 1;
+    SEGS.push([from, to, chapter(s.id)]); }
 }
 function glitchAmount(t){ let g = 0; for (const [s,d,amp] of G) if (t >= s && t < s + d) g = Math.max(g, amp); return g; }
 function renderFrame(t){
   ctx.setTransform(1,0,0,1,0,0); ctx.clearRect(0, 0, W, H); ctx.globalAlpha = 1;
+  lensU.uDesat.value = 0; lensU.uScan.value = 0; lensU.uTint.value.setRGB(1, 1, 1); lensU.uGrain.value = 0.05; lensU.uCA.value = 1;
   lensU.uRays.value = 0; lensU.uFade.value = 0; lensU.uFadeC.value.setRGB(0,0,0); lensU.uShake.value.set(0, 0);
   const seg = SEGS.find(s=>t >= s[0] && t < s[1]) || SEGS[SEGS.length - 1];
   seg[2](t);
