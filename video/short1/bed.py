@@ -30,12 +30,12 @@ def boom(at, g=0.5, f0=70):
 def whoosh(at, g=0.18, d=0.45):
     i = int((at - d) * SR); n = int(d * SR); x = rng.standard_normal(n); k = np.linspace(0, 1, n)
     x = np.convolve(x, np.ones(30) / 30, 'same'); L[i:i + n] += g * x * k ** 2
-for a in [wt('spacex'), wt('spacex', 2) - 0.25, wt('mexico', 2) - 0.2, wt('someone')]:
+for a in [wt('spacex'), wt('heres') - 0.15, wt('mexico', 2) - 0.2, wt('third')]:
     boom(a); 
-for a in [wt('spacex', 2) - 0.25, wt('mexico', 2) - 0.2, wt('but') - 0.2, wt('full') - 0.15]:
+for a in [wt('heres') - 0.15, wt('mexico', 2) - 0.2, wt('but') - 0.2, wt('full') - 0.15]:
     whoosh(a)
 boom(wt('proven'), 0.3, 90); boom(wt('polluting'), 0.3, 90)
-hb = wt('someone') + 0.1
+hb = wt('third') + 0.1
 while hb < wt('full') - 0.6:
     boom(hb, 0.22, 55); boom(hb + 0.18, 0.15, 55); hb += 0.85
 # a short silence of the bed before "Full story", then the drone returns
@@ -46,5 +46,5 @@ x = (np.clip(L, -1, 1) * 32767 * 0.8).astype('<i2')
 with wave.open('out/bed.wav', 'w') as w:
     w.setnchannels(1); w.setsampwidth(2); w.setframerate(SR); w.writeframes(x.tobytes())
 lead = W['chapters'][0]['start']
-subprocess.run(f'ffmpeg -loglevel error -y -i out/bed.wav -i voice2.wav -filter_complex "[1:a]aresample={SR},adelay={int(lead*1000)}|{int(lead*1000)},aformat=channel_layouts=stereo,highpass=f=70,acompressor=threshold=0.12:ratio=3:attack=5:release=120[v];[0:a]aformat=channel_layouts=stereo,volume=0.55[b];[v]asplit[v1][sc];[b][sc]sidechaincompress=threshold=0.02:ratio=6:attack=10:release=250[bd];[v1][bd]amix=inputs=2:normalize=0:duration=first,apad,atrim=0:{END},loudnorm=I=-14:TP=-1.5:LRA=9,aresample=44100" out/music.wav', shell=True, check=True)
+subprocess.run(f'ffmpeg -loglevel error -y -i out/bed.wav -i voice3.mp3 -filter_complex "[1:a]aresample={SR},adelay={int(lead*1000)}|{int(lead*1000)},aformat=channel_layouts=stereo,highpass=f=70,acompressor=threshold=0.12:ratio=3:attack=5:release=120[v];[0:a]aformat=channel_layouts=stereo,volume=0.55[b];[v]asplit[v1][sc];[b][sc]sidechaincompress=threshold=0.02:ratio=6:attack=10:release=250[bd];[v1][bd]amix=inputs=2:normalize=0:duration=first,apad,atrim=0:{END},loudnorm=I=-14:TP=-1.5:LRA=9,aresample=44100" out/music.wav', shell=True, check=True)
 print('music', END)
