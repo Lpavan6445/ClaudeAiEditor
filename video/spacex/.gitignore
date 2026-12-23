@@ -1,0 +1,7 @@
+geo_dl/
+assets/*.mp3
+*.wav
+parts/
+*.mp4
+node_modules
+photos/raw/

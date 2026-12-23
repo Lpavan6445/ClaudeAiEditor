@@ -1,0 +1,74 @@
+{
+ "sand": {
+  "nasa_id": "KSC-20260508-PH-AJN01_0080",
+  "url": "https://images-assets.nasa.gov/image/KSC-20260508-PH-AJN01_0080/KSC-20260508-PH-AJN01_0080~orig.JPG"
+ },
+ "bags": {
+  "nasa_id": "KSC-20260508-PH-AJN01_0134",
+  "url": "https://images-assets.nasa.gov/image/KSC-20260508-PH-AJN01_0134/KSC-20260508-PH-AJN01_0134~orig.JPG"
+ },
+ "bag2": {
+  "nasa_id": "KSC-20260508-PH-AJN01_0150",
+  "url": "https://images-assets.nasa.gov/image/KSC-20260508-PH-AJN01_0150/KSC-20260508-PH-AJN01_0150~orig.JPG"
+ },
+ "cleanup": {
+  "nasa_id": "KSC-20170412-PH_SWW01_0002",
+  "url": "https://images-assets.nasa.gov/image/KSC-20170412-PH_SWW01_0002/KSC-20170412-PH_SWW01_0002~orig.JPG"
+ },
+ "cleanup2": {
+  "nasa_id": "KSC-20170412-PH_SWW01_0014",
+  "url": "https://images-assets.nasa.gov/image/KSC-20170412-PH_SWW01_0014/KSC-20170412-PH_SWW01_0014~orig.JPG"
+ },
+ "picker": {
+  "nasa_id": "KSC-20170412-PH_SWW01_0081",
+  "url": "https://images-assets.nasa.gov/image/KSC-20170412-PH_SWW01_0081/KSC-20170412-PH_SWW01_0081~orig.JPG"
+ },
+ "kemps_hold": {
+  "nasa_id": "KSC-20210226-PH-CMS01_0106",
+  "url": "https://images-assets.nasa.gov/image/KSC-20210226-PH-CMS01_0106/KSC-20210226-PH-CMS01_0106~orig.jpg"
+ },
+ "kemps_swim": {
+  "nasa_id": "KSC-20210226-PH-CMS01_0098",
+  "url": "https://images-assets.nasa.gov/image/KSC-20210226-PH-CMS01_0098/KSC-20210226-PH-CMS01_0098~orig.jpg"
+ },
+ "kemps_release": {
+  "nasa_id": "KSC-20210226-PH-CMS01_0087",
+  "url": "https://images-assets.nasa.gov/image/KSC-20210226-PH-CMS01_0087/KSC-20210226-PH-CMS01_0087~orig.jpg"
+ },
+ "booster_night": {
+  "nasa_id": "NHQ20261217_admin_0002",
+  "url": "https://images-assets.nasa.gov/image/NHQ20261217_admin_0002/NHQ20261217_admin_0002~orig.jpg"
+ },
+ "booster_up": {
+  "nasa_id": "KSC-20261212-PH-SPX_0006",
+  "url": "https://images-assets.nasa.gov/image/KSC-20261212-PH-SPX_0006/KSC-20261212-PH-SPX_0006~orig.jpg"
+ },
+ "booster_side": {
+  "nasa_id": "KSC-20261212-PH-SPX_0004",
+  "url": "https://images-assets.nasa.gov/image/KSC-20261212-PH-SPX_0004/KSC-20261212-PH-SPX_0004~orig.jpg"
+ },
+ "plume": {
+  "nasa_id": "iss072e220043",
+  "url": "https://images-assets.nasa.gov/image/iss072e220043/iss072e220043~orig.jpg"
+ },
+ "padre": {
+  "nasa_id": "iss064e002736",
+  "url": "https://images-assets.nasa.gov/image/iss064e002736/iss064e002736~orig.jpg"
+ },
+ "padre2": {
+  "nasa_id": "iss063e081502",
+  "url": "https://images-assets.nasa.gov/image/iss063e081502/iss063e081502~orig.jpg"
+ },
+ "texas_night": {
+  "nasa_id": "iss042e241898",
+  "url": "https://images-assets.nasa.gov/image/iss042e241898/iss042e241898~orig.jpg"
+ },
+ "glint": {
+  "nasa_id": "iss058e005915",
+  "url": "https://images-assets.nasa.gov/image/iss058e005915/iss058e005915~orig.jpg"
+ },
+ "hatch": {
+  "nasa_id": "2010-4249",
+  "url": "https://images-assets.nasa.gov/image/2010-4249/2010-4249~orig.jpg"
+ }
+}

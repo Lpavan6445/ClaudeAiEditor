@@ -1,0 +1,825 @@
+<!DOCTYPE html>
+<html><head><meta charset="utf-8">
+<style>html,body{margin:0;background:#000;overflow:hidden}canvas{display:block}
+@font-face{font-family:"Inter";font-weight:400;src:url(fonts/inter-latin-400-normal.woff2)}
+@font-face{font-family:"Inter";font-weight:500;src:url(fonts/inter-latin-500-normal.woff2)}
+@font-face{font-family:"Inter";font-weight:600;src:url(fonts/inter-latin-600-normal.woff2)}
+@font-face{font-family:"Inter";font-weight:700 900;src:url(fonts/inter-latin-700-normal.woff2)}
+@font-face{font-family:"Source Serif 4";font-weight:400;src:url(fonts/source-serif-4-latin-400-normal.woff2)}
+@font-face{font-family:"Source Serif 4";font-weight:600;src:url(fonts/source-serif-4-latin-600-normal.woff2)}
+@font-face{font-family:"Source Serif 4";font-weight:700 900;src:url(fonts/source-serif-4-latin-700-normal.woff2)}
+@font-face{font-family:"Source Serif 4";font-style:italic;font-weight:400;src:url(fonts/source-serif-4-latin-400-italic.woff2)}
+@font-face{font-family:"Source Serif 4";font-style:italic;font-weight:600 900;src:url(fonts/source-serif-4-latin-600-italic.woff2)}
+</style>
+<script type="importmap">{"imports":{"three":"./node_modules/three/build/three.module.js","three/addons/":"./node_modules/three/examples/jsm/"}}</script>
+</head><body>
+<script type="module">
+// Mexico vs SpaceX: documentary scene. Layers: fog sky -> base canvas (map / illustrated beach) -> 3D bokeh dust and sparks
+// -> overlay canvas (labels, diagrams, typography) -> bloom -> lens (motion blur, leaks, grain, letterbox).
+import { THREE, W, H, ctx, bctx, scene, camera, fogU, lensU, dof, bloom, makeBokeh, draw } from './engine.js';
+
+// ---------- palette: sun-bleached sand, Gulf turquoise, rust, safety orange, dusk purple ----------
+const SAND = '#ecd9b0', SAND2 = '#c8a676', TURQ = '#46d0c6', TURQ2 = '#1f8f8c', RUST = '#c4562d', ORANGE = '#ff6a1a',
+      DUSK = '#2b2140', INK = '#0c1220', BONE = '#f5ead2', RED = '#ef4b34', SEA = '#0b2233', LAND = '#2a231b';
+const SERIF = '"Source Serif 4",serif', MONO = '"Inter",sans-serif', SANS = '"Inter",sans-serif';
+const clamp = (x,a=0,b=1)=>Math.max(a,Math.min(b,x)), lerp = (a,b,k)=>a+(b-a)*k;
+const smooth = (a,b,x)=>{ const k = clamp((x-a)/(b-a)); return k*k*(3-2*k); };
+const ease = k=>{ k = clamp(k); return k<.5 ? 4*k*k*k : 1-Math.pow(-2*k+2,3)/2; };
+const easeOut = k=>1-Math.pow(1-clamp(k),3);
+const easeBack = k=>{ k = clamp(k); const c1=1.70158,c3=c1+1; return 1+c3*Math.pow(k-1,3)+c1*Math.pow(k-1,2); };
+const win = (t,a,b,fi=0.35,fo=0.35)=>smooth(a,a+fi,t)*(1-smooth(b-fo,b,t));
+function hash(n){ const s=Math.sin(n*127.1+311.7)*43758.5453; return s-Math.floor(s); }
+function rng(seed){ return ()=>{ seed |= 0; seed = seed + 0x6D2B79F5 | 0; let t = Math.imul(seed ^ seed >>> 15, 1 | seed);
+  t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; }; }
+const BAR = 70;   // letterbox
+const IMG = {}; let CREDIT_A = 1;
+function photoDraw(name, t, t0, t1, a0, a1){      // Ken Burns: [scale, panX, panY] from a0 to a1 (pan -1..1, +y shows the top)
+  const im = IMG[name], k = clamp((t - t0)/(t1 - t0)), e = k*0.85 + 0.15*k*k*(3 - 2*k);
+  const s = lerp(a0[0], a1[0], e), px = lerp(a0[1], a1[1], e), py = lerp(a0[2], a1[2], e);
+  const sc = Math.max(W/im.width, H/im.height)*s, w = im.width*sc, h = im.height*sc;
+  bctx.drawImage(im, (W - w)/2 - px*(w - W)/2, (H - h)/2 + py*(h - H)/2, w, h);
+  fogU.uDensity.value = 0; fogU.uLightI.value = 0; fogU.uLight2I.value = 0; bloom.strength = 0.18; bloom.threshold = 0.93; lensU.uCA.value = 0.6;
+}
+function credit(s, a=1){ if (!s || a*CREDIT_A <= 0.01) return; ctx.save(); ctx.shadowColor = 'rgba(0,0,0,0.8)'; ctx.shadowBlur = 6;
+  text(s, 60, H - BAR - 26, `400 16px ${SANS}`, 'rgba(255,255,255,0.7)', a*CREDIT_A); ctx.restore(); }
+function shade(top=0.3, bot=0.55, mid=0.06){ const g = ctx.createLinearGradient(0, 0, 0, H); g.addColorStop(0, `rgba(0,0,0,${top})`); g.addColorStop(0.45, `rgba(0,0,0,${mid})`); g.addColorStop(1, `rgba(0,0,0,${bot})`); ctx.fillStyle = g; ctx.fillRect(0, 0, W, H); }
+const PHOTO = (name, a0, a1, cap, ov)=>(t, t0, t1)=>{ photoDraw(name, t, t0 - 0.5, t1 + 0.5, a0, a1); if (ov) ov(t); credit(cap); };
+
+let TL, GEO, CH = {};
+scene.fog = new THREE.Fog('#081420', 10, 60);
+function Wt(cid, word, occ=1){
+  const k = word.toLowerCase(); let n = 0;
+  for (const [w, a] of TL.words[cid]) if (w.toLowerCase().replace(/[^a-z0-9'\-]/g, '').startsWith(k) && ++n === occ) return a;
+  throw new Error('word ' + cid + ' ' + word + ' #' + occ);
+}
+
+// ---------- typography ----------
+function text(s, x, y, font, col, a=1, align='left', base='middle', g=ctx){
+  if (a <= 0.003 || !s) return; g.globalAlpha = clamp(a); g.font = font; g.fillStyle = col; g.textAlign = align; g.textBaseline = base;
+  g.fillText(s, x, y); g.globalAlpha = 1; g.textAlign = 'left'; g.textBaseline = 'alphabetic'; }
+function spaced(s, x, y, font, col, a, sp, align='center', g=ctx){ g.font = font; g.letterSpacing = (sp*0.3) + 'px'; text(s, x, y, font, col, a, align, 'middle', g); g.letterSpacing = '0px'; }
+const typed = (s,t,t0,dur=0.5)=>s.slice(0, Math.floor(clamp((t-t0)/dur)*s.length));
+function glowText(s, x, y, font, col, a, glow, align='center', blur=28){
+  if (a <= 0.003) return; ctx.save(); ctx.shadowColor = 'rgba(0,0,0,0.6)'; ctx.shadowBlur = 18; ctx.shadowOffsetY = 3; text(s, x, y, font, col, a, align); ctx.restore(); }
+// small caps tag with a coloured bar: used for every on-map label
+function tag(x, y, l1, l2, a, col=ORANGE, side=1){
+  if (a <= 0.01) return; const k = easeOut(clamp(a*1.4)), al = side > 0 ? 'left' : 'right';
+  ctx.save(); ctx.shadowColor = 'rgba(0,0,0,0.8)'; ctx.shadowBlur = 12; ctx.shadowOffsetY = 2;
+  ctx.globalAlpha = a; ctx.fillStyle = col; ctx.fillRect(side > 0 ? x : x - 3, y - (l2 ? 28 : 17), 3, (l2 ? 58 : 34)*k);
+  const tx = x + side*16; text(l1, tx, y - (l2 ? 10 : 0), `600 27px ${SANS}`, '#ffffff', a*k, al);
+  if (l2) text(l2, tx, y + 19, `400 19px ${SANS}`, 'rgba(255,255,255,0.85)', a*k, al);
+  ctx.restore(); ctx.globalAlpha = 1;
+}
+function lowerThird(t, t0, t1, l1, l2, col=ORANGE){
+  const a = win(t, t0, t1); if (a <= 0) return;
+  const x = 120, y = H - BAR - 150, k = easeOut(smooth(t0, t0 + 0.5, t));
+  ctx.globalAlpha = a*0.6; const gr = ctx.createLinearGradient(x, 0, x + 980, 0); gr.addColorStop(0, 'rgba(6,10,18,0.85)'); gr.addColorStop(1, 'rgba(6,10,18,0)');
+  ctx.fillStyle = gr; ctx.fillRect(x - 20, y - 16, 980*k, 112); ctx.globalAlpha = a; ctx.fillStyle = col; ctx.fillRect(x, y - 4, 5, 88*k); ctx.globalAlpha = 1;
+  spaced(typed(l1, t, t0 + 0.1, 0.5), x + 26, y + 20, `700 38px ${MONO}`, BONE, a, 2, 'left');
+  spaced(typed(l2, t, t0 + 0.35, 0.6), x + 26, y + 64, `500 22px ${MONO}`, 'rgba(245,234,210,0.72)', a, 3, 'left');
+}
+function dateStamp(t, t0, t1, s, x=W - 120, y=BAR + 90){
+  const a = win(t, t0, t1); if (a <= 0) return;
+  ctx.globalAlpha = a; ctx.fillStyle = ORANGE; ctx.fillRect(x - 6, y - 30, 6, 60); ctx.globalAlpha = 1;
+  spaced(typed(s, t, t0, 0.4), x - 26, y, `700 40px ${MONO}`, BONE, a, 3, 'right');
+}
+function stamp(t, t0, t1, big, small, rot, x, y, size=120, col=RED){
+  const a = smooth(t0, t0 + 0.05, t)*(1 - smooth(t1 - 0.3, t1, t)); if (a <= 0) return;
+  const sc = lerp(1.8, 1, easeBack(clamp((t - t0)/0.18)));
+  ctx.save(); ctx.translate(x, y); ctx.rotate(rot); ctx.scale(sc, sc); ctx.globalAlpha = a;
+  ctx.font = `800 ${size}px ${MONO}`; const w = ctx.measureText(big).width;
+  ctx.shadowColor = col; ctx.shadowBlur = 30; ctx.strokeStyle = col; ctx.lineWidth = size/12; ctx.strokeRect(-w/2 - 40, -size*0.72, w + 80, size*1.44);
+  ctx.fillStyle = col; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillText(big, 0, 6);
+  ctx.shadowBlur = 0; if (small){ ctx.font = `600 ${Math.round(size*0.2)}px ${MONO}`; ctx.letterSpacing = '5px'; ctx.fillText(small, 0, size*1.02); ctx.letterSpacing = '0px'; }
+  ctx.restore(); ctx.globalAlpha = 1;
+}
+function counter(t, t0, t1, v0, v1, x, y, size, col, a=1, suffix=''){
+  const v = Math.round(lerp(v0, v1, easeOut(smooth(t0, t1, t))));
+  glowText(v.toLocaleString('en-US') + suffix, x, y, `800 ${size}px ${MONO}`, col, a, col, 'center', 24);
+}
+
+// =====================================================================================
+// MAP: equirectangular ground plane in 3D, drawn on the base canvas through the real camera
+// =====================================================================================
+const LON0 = -90, LAT0 = 24, KX = Math.cos(LAT0*Math.PI/180);
+const world = (lon, lat, alt=0)=>new THREE.Vector3((lon - LON0)*KX, alt, -(lat - LAT0));
+const P = {   // places
+  starbase: [-97.160, 25.996], bagdad: [-97.15, 25.94], mouth: [-97.141, 25.966], brownsville: [-97.50, 25.90], matamoros: [-97.50, 25.86],
+  tci: [-71.8, 21.8], bahamas: [-77.5, 24.6], cdmx: [-99.13, 19.43], dc: [-77.04, 38.9], havana: [-82.38, 23.13], kingston: [-76.8, 18.0],
+  houston: [-95.37, 29.76], miami: [-80.19, 25.76], boom: [-96.93, 26.02], cancun: [-86.85, 21.16], sanjuan: [-66.1, 18.45],
+};
+const _v = new THREE.Vector3();
+function proj(lon, lat, alt=0){
+  _v.set((lon - LON0)*KX, alt, -(lat - LAT0)).project(camera);
+  return [(_v.x*0.5 + 0.5)*W, (-_v.y*0.5 + 0.5)*H, _v.z < 1 && _v.z > -1];
+}
+let CAM = { lon: -90, lat: 24, h: 30, tilt: 0, yaw: 0 };
+function setCam(c, t=0, shake=0){
+  CAM = c; const tilt = c.tilt*Math.PI/180, yaw = c.yaw*Math.PI/180;
+  const tgt = world(c.lon, c.lat);
+  // gentle handheld drift
+  const dx = (Math.sin(t*0.53) + Math.sin(t*0.91 + 1.3)*0.5)*0.004*c.h + (hash(Math.floor(t*30)) - .5)*shake*c.h*0.01;
+  const dz = (Math.cos(t*0.47) + Math.sin(t*0.77)*0.5)*0.004*c.h + (hash(Math.floor(t*30) + 9) - .5)*shake*c.h*0.01;
+  camera.position.set(tgt.x + Math.sin(yaw)*Math.sin(tilt)*c.h + dx, Math.cos(tilt)*c.h, tgt.z + Math.cos(yaw)*Math.sin(tilt)*c.h + dz);
+  camera.up.set(-Math.sin(yaw), 0, -Math.cos(yaw));
+  camera.lookAt(tgt.x + dx, 0, tgt.z + dz); camera.updateMatrixWorld(); camera.updateProjectionMatrix();
+}
+// keyframed camera move: keys = [[time, {lon,lat,h,tilt,yaw}], ...]
+function shot(t, keys){
+  if (t <= keys[0][0]) return { ...keys[0][1] };
+  for (let i = 0; i < keys.length - 1; i++){
+    const [t0, a] = keys[i], [t1, b] = keys[i + 1];
+    if (t < t1){ const k = ease((t - t0)/(t1 - t0));
+      return { lon: lerp(a.lon, b.lon, k), lat: lerp(a.lat, b.lat, k), h: Math.exp(lerp(Math.log(a.h), Math.log(b.h), k)),
+               tilt: lerp(a.tilt, b.tilt, k), yaw: lerp(a.yaw, b.yaw, k), mb: Math.sin(Math.PI*k)*(b.whip || 0) }; }
+  }
+  return { ...keys[keys.length - 1][1] };
+}
+// map = textured ground planes in the 3D scene: a wide Gulf map and a high-detail tile around the river mouth
+const MAP = { planes: [], fills: {} };
+function geoCanvas(ext, pxW, lvl, opt){
+  const [lo0, lo1, la0, la1] = ext, pxH = Math.round(pxW*(la1 - la0)/((lo1 - lo0)*KX));
+  const c = document.createElement('canvas'); c.width = pxW; c.height = pxH; const g = c.getContext('2d');
+  const X = lo=>(lo - lo0)/(lo1 - lo0)*pxW, Y = la=>(la1 - la)/(la1 - la0)*pxH, s = opt.lw;
+  const path = (rings, close)=>{ g.beginPath(); for (const r of rings){ r.forEach(([x, y], j)=> j ? g.lineTo(X(x), Y(y)) : g.moveTo(X(x), Y(y))); if (close) g.closePath(); } };
+  if (!opt.clearSea){ const sg = g.createRadialGradient(pxW*0.55, pxH*0.6, 10, pxW*0.55, pxH*0.6, pxW*0.8); sg.addColorStop(0, '#2a6a8c'); sg.addColorStop(1, '#17405e'); g.fillStyle = sg; g.fillRect(0, 0, pxW, pxH); }
+  // bathymetry-like soft shelf glow around the coast
+  path(GEO[lvl].land, true); g.save(); g.strokeStyle = 'rgba(120,190,210,0.06)'; g.lineWidth = 60*s; g.stroke(); g.lineWidth = 26*s; g.strokeStyle = 'rgba(120,190,210,0.07)'; g.stroke(); g.restore();
+  // graticule
+  g.strokeStyle = 'rgba(255,255,255,0.06)'; g.lineWidth = 1.2*s; g.beginPath(); const st = opt.grid;
+  for (let lo = Math.ceil(lo0/st)*st; lo < lo1; lo += st){ g.moveTo(X(lo), 0); g.lineTo(X(lo), pxH); } for (let la = Math.ceil(la0/st)*st; la < la1; la += st){ g.moveTo(0, Y(la)); g.lineTo(pxW, Y(la)); } g.stroke();
+  // land with sand grain
+  path(GEO[lvl].land, true); g.fillStyle = '#6b563d'; g.fill('nonzero'); g.save(); g.clip('nonzero');
+  const r = rng(9); for (let i = 0; i < pxW*pxH/90; i++){ g.fillStyle = r() < .5 ? `rgba(236,217,176,${r()*0.07})` : `rgba(0,0,0,${r()*0.08})`; const w = (1 + r()*2)*s; g.fillRect(r()*pxW, r()*pxH, w, w); }
+  const lg = g.createLinearGradient(0, 0, pxW, pxH); lg.addColorStop(0, 'rgba(255,190,120,0.06)'); lg.addColorStop(1, 'rgba(0,0,0,0.15)'); g.fillStyle = lg; g.fillRect(0, 0, pxW, pxH); g.restore();
+  // states, rivers, coast, border
+  path(GEO[lvl].states, false); g.setLineDash([6*s, 7*s]); g.strokeStyle = 'rgba(236,217,176,0.22)'; g.lineWidth = 1.3*s; g.stroke(); g.setLineDash([]);
+  path(GEO[lvl].rivers, false); g.strokeStyle = 'rgba(70,208,198,0.7)'; g.lineWidth = 2.2*s; g.stroke();
+  path(GEO[lvl].land, true); g.lineJoin = 'round'; g.strokeStyle = 'rgba(0,0,0,0.25)'; g.lineWidth = 4*s; g.stroke(); g.strokeStyle = 'rgba(240,228,200,0.9)'; g.lineWidth = 1.6*s; g.stroke();
+  path(GEO[lvl].border, false); g.setLineDash([9*s, 5*s]); g.strokeStyle = 'rgba(255,120,50,0.95)'; g.lineWidth = 2.4*s; g.stroke(); g.setLineDash([]);
+  // region names
+  for (const [n, lo, la, sz, col, sp] of opt.names || []){ g.font = `italic 400 ${sz}px ${SERIF}`; g.letterSpacing = (sp*0.35) + 'px'; g.fillStyle = col; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(n, X(lo), Y(la)); }
+  g.letterSpacing = '0px';
+  return c;
+}
+function groundPlane(canvas, ext, order){
+  const [lo0, lo1, la0, la1] = ext; const tex = new THREE.CanvasTexture(canvas); tex.colorSpace = THREE.SRGBColorSpace; tex.anisotropy = 8;
+  tex.minFilter = THREE.LinearMipmapLinearFilter; tex.generateMipmaps = true;
+  const m = new THREE.Mesh(new THREE.PlaneGeometry((lo1 - lo0)*KX, la1 - la0), new THREE.MeshBasicMaterial({ map: tex, transparent: true, depthTest: false, depthWrite: false, fog: true }));
+  m.rotation.x = -Math.PI/2; const c = world((lo0 + lo1)/2, (la0 + la1)/2); m.position.set(c.x, -0.0005*order, c.z); m.renderOrder = order; m.visible = false; scene.add(m); MAP.planes.push(m); return m;
+}
+function prepGeo(){
+  const EXT = [-104, -58, 8, 41.5];
+  const sea = new THREE.Mesh(new THREE.PlaneGeometry(400, 400), new THREE.MeshBasicMaterial({ color: '#17405e', transparent: true, depthTest: false, depthWrite: false, fog: true }));
+  sea.rotation.x = -Math.PI/2; sea.renderOrder = -42; sea.visible = false; scene.add(sea); MAP.planes.push(sea);
+  groundPlane(geoCanvas(EXT, 8192, 'hi', { lw: 1.6, grid: 2, names: [['GULF OF MEXICO', -90, 25.3, 110, 'rgba(120,230,220,0.5)', 40], ['MEXICO', -101.5, 22.5, 120, 'rgba(245,230,195,0.5)', 50],
+    ['UNITED STATES', -92, 32.6, 120, 'rgba(245,230,195,0.5)', 50], ['TEXAS', -99.3, 30.5, 70, 'rgba(236,217,176,0.3)', 30], ['CARIBBEAN SEA', -77, 15.5, 90, 'rgba(70,208,198,0.3)', 36],
+    ['CUBA', -79.2, 22.2, 50, 'rgba(236,217,176,0.4)', 20], ['ATLANTIC', -66, 28, 90, 'rgba(70,208,198,0.3)', 36]] }), EXT, -41);
+  const DX = [-97.75, -96.55, 25.55, 26.45];
+  MAP.detail = groundPlane(geoCanvas(DX, 4096, 'hi', { lw: 3.0, grid: 0.1, clearSea: true, names: [['TEXAS · USA', -97.42, 26.12, 70, 'rgba(236,217,176,0.4)', 22], ['TAMAULIPAS · MEXICO', -97.45, 25.78, 70, 'rgba(236,217,176,0.4)', 22],
+    ['GULF OF MEXICO', -96.85, 25.95, 80, 'rgba(70,208,198,0.4)', 26], ['RIO GRANDE', -97.27, 25.985, 36, 'rgba(70,208,198,0.7)', 10]] }), DX, -40);
+  // country highlight planes (airspace)
+  for (const [name, rings] of Object.entries(GEO.countries)){
+    let a=1e9,b=-1e9,c=1e9,d=-1e9; for (const r of rings) for (const [x,y] of r){ a=Math.min(a,x); b=Math.max(b,x); c=Math.min(c,y); d=Math.max(d,y); }
+    const ext = [a - 0.3, b + 0.3, c - 0.3, d + 0.3], pw = 2048, ph = Math.round(pw*(ext[3]-ext[2])/((ext[1]-ext[0])*KX));
+    const cv = document.createElement('canvas'); cv.width = pw; cv.height = ph; const g = cv.getContext('2d');
+    const X = lo=>(lo - ext[0])/(ext[1] - ext[0])*pw, Y = la=>(ext[3] - la)/(ext[3] - ext[2])*ph;
+    g.beginPath(); for (const r of rings){ r.forEach(([x,y], j)=> j ? g.lineTo(X(x), Y(y)) : g.moveTo(X(x), Y(y))); g.closePath(); }
+    g.fillStyle = 'rgba(239,75,52,0.32)'; g.fill(); g.save(); g.clip(); g.strokeStyle = 'rgba(239,75,52,0.55)'; g.lineWidth = 6; g.beginPath(); for (let i = -ph; i < pw; i += 40){ g.moveTo(i, 0); g.lineTo(i + ph, ph); } g.stroke(); g.restore();
+    g.beginPath(); for (const r of rings){ r.forEach(([x,y], j)=> j ? g.lineTo(X(x), Y(y)) : g.moveTo(X(x), Y(y))); g.closePath(); }
+    g.strokeStyle = '#ef4b34'; g.lineWidth = 7; g.stroke();
+    const m = groundPlane(cv, ext, -38); MAP.planes.pop(); MAP.fills[name] = m;
+  }
+}
+function drawMap(opt={}){
+  for (const m of MAP.planes) m.visible = true;
+  scene.fog.color.set('#2a4a66'); scene.fog.near = CAM.h*1.5; scene.fog.far = CAM.h*7;
+  fogU.uA.value.set('#0e1c2e'); fogU.uB.value.set('#1f3a54'); fogU.uC.value.set('#3a5670'); fogU.uFog.value.set('#2a4a66'); fogU.uDensity.value = 0.5; fogU.uLightI.value = 0; fogU.uLight2I.value = 0; fogU.uBright.value = 1;
+  MAP.detail.material.opacity = smooth(4, 1.5, CAM.h);
+  for (const [name, m] of Object.entries(MAP.fills)){ const f = (opt.fills || []).find(x=>x[0] === name); m.visible = !!f && f[2] > 0; if (f) m.material.opacity = f[2]; }
+  // extra glow on the border when it matters
+  const ba = (opt.border ?? 0.6) - 0.5;
+  if (ba > 0){ const rs = GEO[CAM.h > 9 ? 'lo' : 'hi'].border; ctx.save(); ctx.globalAlpha = ba*1.4; ctx.strokeStyle = 'rgba(255,120,50,0.55)'; ctx.lineWidth = 3; ctx.beginPath();
+    for (const r of rs){ let pen = false; for (const [x, y] of r){ const [sx, sy, ok] = proj(x, y); if (!ok){ pen = false; continue; } pen ? ctx.lineTo(sx, sy) : ctx.moveTo(sx, sy); pen = true; } } ctx.stroke(); ctx.restore(); }
+}
+// pins and on-map labels (overlay)
+function pin(place, a, col=ORANGE, label, sub, side=1, pulse=0, t=0){
+  if (a <= 0) return; const [x, y, ok] = proj(...place); if (!ok) return;
+  const k = easeBack(clamp(a*1.2));
+  if (pulse){ const p = (t*0.8) % 1; ctx.globalAlpha = a*(1 - p)*0.8; ctx.strokeStyle = col; ctx.lineWidth = 2; ctx.beginPath(); ctx.arc(x, y, 10 + p*46, 0, 7); ctx.stroke(); }
+  ctx.globalAlpha = a; ctx.fillStyle = col; ctx.shadowColor = 'rgba(0,0,0,0.6)'; ctx.shadowBlur = 6; ctx.beginPath(); ctx.arc(x, y, 8*k, 0, 7); ctx.fill(); ctx.shadowBlur = 0;
+  ctx.fillStyle = INK; ctx.beginPath(); ctx.arc(x, y, 3*k, 0, 7); ctx.fill(); ctx.globalAlpha = 1;
+  if (label){ const lx = x + side*34, ly = y - 46; ctx.globalAlpha = a*0.8; ctx.strokeStyle = col; ctx.lineWidth = 1.5; ctx.beginPath(); ctx.moveTo(x + side*8, y - 6); ctx.lineTo(lx, ly); ctx.stroke(); ctx.globalAlpha = 1;
+    tag(lx, ly, label, sub, a, col, side); }
+}
+// a trajectory: list of [lon, lat, alt] keypoints, drawn as a glowing line up to fraction k, with a bright head
+function trajectory(pts, k, col=SAND, a=1, width=3, head=true, dash=false){
+  if (a <= 0 || k <= 0) return null;
+  const N = 90, sp = []; for (let i = 0; i <= N; i++){ const u = i/N*(pts.length - 1), j = Math.min(Math.floor(u), pts.length - 2), f = u - j;
+    const p = pts[j], q = pts[j + 1], m = 0.5 - 0.5*Math.cos(Math.PI*f);   // smooth between keypoints
+    sp.push([lerp(p[0], q[0], f), lerp(p[1], q[1], f), lerp(p[2] || 0, q[2] || 0, m)]); }
+  const n = Math.max(2, Math.floor(k*N) + 1), scr = sp.slice(0, n).map(p=>proj(p[0], p[1], p[2]));
+  ctx.lineCap = 'round'; ctx.lineJoin = 'round'; if (dash) ctx.setLineDash([10, 10]);
+  for (const [w, al] of [[width*5, 0.12], [width*2.2, 0.3], [width, 1]]){
+    ctx.globalAlpha = a*al; ctx.strokeStyle = col; ctx.lineWidth = w; ctx.beginPath(); scr.forEach(([x,y], i)=> i ? ctx.lineTo(x,y) : ctx.moveTo(x,y)); ctx.stroke(); }
+  ctx.setLineDash([]); ctx.globalAlpha = 1;
+  // ground shadow of the arc, for depth
+  ctx.globalAlpha = a*0.25; ctx.strokeStyle = '#000'; ctx.lineWidth = width; ctx.beginPath(); sp.slice(0, n).forEach((p, i)=>{ const [x,y] = proj(p[0], p[1], 0); i ? ctx.lineTo(x,y) : ctx.moveTo(x,y); }); ctx.stroke(); ctx.globalAlpha = 1;
+  const hp = scr[scr.length - 1];
+  if (head && k < 1){ const gr = ctx.createRadialGradient(hp[0], hp[1], 0, hp[0], hp[1], 40); gr.addColorStop(0, 'rgba(255,255,240,1)'); gr.addColorStop(0.25, 'rgba(255,190,110,0.7)'); gr.addColorStop(1, 'rgba(255,120,40,0)');
+    ctx.globalAlpha = a; ctx.fillStyle = gr; ctx.beginPath(); ctx.arc(hp[0], hp[1], 40, 0, 7); ctx.fill(); ctx.globalAlpha = 1; }
+  return { head: hp, end: sp[n - 1] };
+}
+// explosion flash + expanding ring on the map
+function blast(place, t, t0, size=1, alt=0){
+  const k = t - t0; if (k < 0 || k > 3) return;
+  const [x, y, ok] = proj(place[0], place[1], alt); if (!ok) return;
+  const f = Math.exp(-k*3.5), R = (60 + 260*easeOut(k/1.2))*size;
+  const gr = ctx.createRadialGradient(x, y, 0, x, y, R); gr.addColorStop(0, `rgba(255,250,230,${f})`); gr.addColorStop(0.3, `rgba(255,150,60,${0.8*f})`); gr.addColorStop(1, 'rgba(255,80,20,0)');
+  ctx.fillStyle = gr; ctx.beginPath(); ctx.arc(x, y, R, 0, 7); ctx.fill();
+  ctx.globalAlpha = clamp(1 - k/1.5)*0.8; ctx.strokeStyle = SAND; ctx.lineWidth = 2; ctx.beginPath(); ctx.arc(x, y, R*1.2, 0, 7); ctx.stroke(); ctx.globalAlpha = 1;
+}
+// a small plane icon at screen x,y heading ang
+function plane(x, y, ang, a, col=BONE, s=1){
+  if (a <= 0) return; ctx.save(); ctx.translate(x, y); ctx.rotate(ang); ctx.scale(s, s); ctx.globalAlpha = a; ctx.fillStyle = col;
+  ctx.beginPath(); ctx.moveTo(14, 0); ctx.lineTo(-10, -3); ctx.lineTo(-12, 0); ctx.lineTo(-10, 3); ctx.closePath(); ctx.fill();
+  ctx.beginPath(); ctx.moveTo(2, 0); ctx.lineTo(-6, -13); ctx.lineTo(-9, -13); ctx.lineTo(-4, 0); ctx.lineTo(-9, 13); ctx.lineTo(-6, 13); ctx.closePath(); ctx.fill();
+  ctx.beginPath(); ctx.moveTo(-8, 0); ctx.lineTo(-13, -6); ctx.lineTo(-14, -6); ctx.lineTo(-12, 0); ctx.lineTo(-14, 6); ctx.lineTo(-13, 6); ctx.closePath(); ctx.fill();
+  ctx.restore(); ctx.globalAlpha = 1;
+}
+function footnote(s, a){ spaced(s, W - 60, H - BAR - 26, `500 15px ${MONO}`, 'rgba(245,234,210,0.45)', a, 3, 'right'); }
+
+// =====================================================================================
+// 3D particles: dust in the air, sparks, debris (bokeh with depth of field)
+// =====================================================================================
+const ND = 700, dust = makeBokeh(ND); scene.add(dust.pts);
+const DD = []; { const r = rng(77); for (let i = 0; i < ND; i++) DD.push({ x: (r() - .5)*30, y: (r() - .5)*17, z: -r()*26 + 4, s: 0.02 + r()*0.05, a: 0.25 + r()*0.6, p: r()*6.28, sp: 0.3 + r() }); }
+const DUSTC = { warm: [[1, .78, .5], [1, .62, .32], [.95, .9, .8]], cool: [[.4, .9, .85], [.75, .95, .95], [1, .8, .55]], spark: [[1, .9, .6], [1, .55, .2], [1, 1, .9]] };
+function dustField(t, a, set='warm', drift=[0.15, 0.05], focus=9, ap=1.2){ return;
+  // independent camera for the dust so it floats in front of any 2D background
+  dustCam.position.set(Math.sin(t*0.07)*0.6, Math.cos(t*0.05)*0.3, 12); dustCam.lookAt(0, 0, -8); dustCam.updateMatrixWorld();
+  dof.focus.value = focus; dof.aperture.value = ap; const C = DUSTC[set];
+  for (let i = 0; i < ND; i++){ const d = DD[i];
+    const x = ((d.x + t*drift[0]*d.sp + 15) % 30 + 30) % 30 - 15, y = ((d.y + t*drift[1]*d.sp + 8.5) % 17 + 17) % 17 - 8.5;
+    _w.set(x + Math.sin(t*0.3 + d.p)*0.3, y + Math.cos(t*0.27 + d.p)*0.2, d.z).applyMatrix4(dustToMain);
+    dust.pos.set([_w.x, _w.y, _w.z], i*3); dust.col.set(C[i % C.length], i*3); dust.size[i] = d.s; dust.alpha[i] = d.a*a*(0.7 + 0.3*Math.sin(t*1.5 + d.p)); }
+  dust.upd();
+}
+const dustCam = new THREE.PerspectiveCamera(35, W/H, 0.1, 400), _w = new THREE.Vector3(), dustToMain = new THREE.Matrix4();
+function dustPrep(){ camera.updateMatrixWorld(); dustCam.updateMatrixWorld(); dustToMain.copy(camera.matrixWorld).multiply(dustCam.matrixWorldInverse); }
+function dustOff(){ for (let i = 0; i < ND; i++) dust.alpha[i] = 0; dust.upd(); }
+
+// =====================================================================================
+// BEACH: illustrated 2.5D layers on the base canvas, the fog shader is the sky
+// =====================================================================================
+let SANDTEX, SANDBLUR, FRAG;
+function prepBeach(){
+  const c = document.createElement('canvas'); c.width = 1024; c.height = 576; const g = c.getContext('2d'); const r = rng(11);
+  const gr = g.createLinearGradient(0, 0, 0, 576); gr.addColorStop(0, '#cdb084'); gr.addColorStop(1, '#a9875c'); g.fillStyle = gr; g.fillRect(0, 0, 1024, 576);
+  for (let i = 0; i < 26000; i++){ const v = r(); g.fillStyle = v < .5 ? `rgba(255,240,210,${r()*0.35})` : `rgba(80,55,30,${r()*0.3})`; g.fillRect(r()*1024, r()*576, 1 + r()*1.6, 1 + r()*1.6); }
+  for (let i = 0; i < 60; i++){ g.strokeStyle = `rgba(90,62,35,${0.05 + r()*0.08})`; g.lineWidth = 2 + r()*5; g.beginPath(); const y = r()*576; g.moveTo(0, y); for (let x = 0; x <= 1024; x += 64) g.lineTo(x, y + Math.sin(x*0.01 + i)*8); g.stroke(); }
+  SANDTEX = c; const b = document.createElement('canvas'); b.width = 1024; b.height = 576; const bg = b.getContext('2d'); bg.filter = 'blur(7px)'; bg.drawImage(c, 0, 0); SANDBLUR = b;
+  // the fragment: an irregular piece of plastic with bite-shaped notches along one edge
+  const f = document.createElement('canvas'); f.width = 900; f.height = 560; const fg = f.getContext('2d');
+  const shape = [[80,140],[300,70],[560,90],[780,60],[840,250],[800,420],[560,470],[300,500],[110,440],[60,300]];
+  fg.save(); fg.beginPath(); shape.forEach(([x,y],i)=> i ? fg.lineTo(x,y) : fg.moveTo(x,y)); fg.closePath();
+  // bites: arcs removed along the top-right edge
+  fg.fillStyle = '#e8e4dc'; fg.shadowColor = 'rgba(0,0,0,0.55)'; fg.shadowBlur = 40; fg.shadowOffsetY = 18; fg.fill(); fg.restore();
+  fg.save(); fg.globalCompositeOperation = 'destination-out'; for (const [x, y, rr] of [[640, 78, 34], [705, 70, 26], [760, 64, 22], [826, 190, 28]]){ fg.beginPath(); fg.arc(x, y, rr, 0, 7); fg.fill(); } fg.restore();
+  fg.save(); fg.globalCompositeOperation = 'source-atop';
+  const pg = fg.createLinearGradient(0, 60, 0, 500); pg.addColorStop(0, '#f4f1ea'); pg.addColorStop(1, '#bdb7aa'); fg.fillStyle = pg; fg.fillRect(0, 0, 900, 560);
+  for (let i = 0; i < 1600; i++){ fg.fillStyle = `rgba(120,100,70,${Math.random()*0.18})`; fg.fillRect(Math.random()*900, Math.random()*560, 2, 2); }
+  fg.fillStyle = 'rgba(160,120,70,0.25)'; fg.fillRect(0, 380, 900, 200);          // sun-bleached, sand-stained lower half
+  fg.font = `800 92px ${SANS}`; fg.fillStyle = '#1c1f26'; fg.letterSpacing = '10px'; fg.save(); fg.translate(450, 285); fg.rotate(-0.06); fg.textAlign = 'center'; fg.textBaseline = 'middle'; fg.fillText('SPACEX', 0, 0); fg.restore();
+  fg.restore(); FRAG = f;
+}
+// beach view. cam: {x: pan, z: push 1..2, dusk: 0..1}
+const BEACH_DEBRIS = (()=>{ const r = rng(3), a = []; for (let i = 0; i < 46; i++) a.push({ x: (r() - .5)*2.6, z: r(), w: 8 + r()*30, h: 4 + r()*12, rot: r()*3, c: ['#e8e4dc','#2b2b30','#c4562d','#d9d2c0','#5a5f66'][Math.floor(r()*5)] }); return a; })();
+function drawBeach(t, cam, opt={}){
+  const g = bctx, dusk = cam.dusk || 0, zoom = cam.z || 1, pan = cam.x || 0;
+  const hz = H*(0.40 + (zoom - 1)*0.05);
+  // sky through the fog shader: tint it
+  fogU.uA.value.set(dusk > .5 ? '#1c1430' : '#3a5c7a').lerp(new THREE.Color('#1c1430'), dusk);
+  fogU.uB.value.set('#6a8fa8').lerp(new THREE.Color('#5a3a5c'), dusk); fogU.uC.value.set('#e9c9a0').lerp(new THREE.Color('#ff8a50'), dusk);
+  fogU.uFog.value.set('#d8c8b0').lerp(new THREE.Color('#8a4a5a'), dusk); fogU.uDensity.value = 0.55; fogU.uBright.value = 1;
+  fogU.uLight.value.set(0.72 - pan*0.05, 0.5 + dusk*0.12); fogU.uLightC.value.set('#fff0d0').lerp(new THREE.Color('#ff9a4a'), dusk); fogU.uLightI.value = 0.55 + dusk*0.3;
+  fogU.uLight2I.value = 0; fogU.uDrift.value.set(0.015, 0.002);
+  // sea
+  const sx = -pan*120;
+  const sg = g.createLinearGradient(0, hz, 0, H*0.72); sg.addColorStop(0, dusk > 0.5 ? '#3a3a5a' : '#2f7f8a'); sg.addColorStop(1, dusk > 0.5 ? '#7a6070' : '#46c0b4');
+  g.fillStyle = sg; g.fillRect(0, hz, W, H - hz);
+  // sun glitter on the water
+  const sunX = W*(0.72 - pan*0.05); for (let i = 0; i < 70; i++){ const yy = hz + 4 + Math.pow(i/70, 1.6)*(H*0.3); const ww = 6 + i*1.4 + Math.sin(t*3 + i)*6;
+    g.fillStyle = `rgba(255,${235 - dusk*80},${200 - dusk*120},${0.35*(1 - i/70)*(0.6 + 0.4*Math.sin(t*4 + i*1.7))})`; g.fillRect(sunX - ww/2 + Math.sin(i*2.3 + t)*20*(i/70), yy, ww, 2); }
+  // waves
+  for (let i = 0; i < 9; i++){ const yy = hz + 20 + i*i*5.2 + Math.sin(t*0.6 + i)*3; g.strokeStyle = `rgba(255,255,255,${0.06 + i*0.02})`; g.lineWidth = 1 + i*0.35; g.beginPath();
+    for (let x = -20; x <= W + 20; x += 30) g.lineTo(x, yy + Math.sin(x*0.008 + t*0.9 + i*1.7 + sx*0.01)*(2 + i*0.6)); g.stroke(); }
+  // sand: textured, with a wet band and a foam line that washes in and out
+  const sandTop = H*(0.60 + (zoom - 1)*0.04), wash = Math.sin(t*0.7)*14;
+  g.save(); g.beginPath(); g.moveTo(0, sandTop + wash); for (let x = 0; x <= W; x += 40) g.lineTo(x, sandTop + wash + Math.sin(x*0.004 + t*0.7)*10); g.lineTo(W, H); g.lineTo(0, H); g.closePath(); g.clip();
+  const sw = W*zoom*1.15, shh = (H - sandTop)*zoom*1.2;
+  g.drawImage(opt.blurSand ? SANDBLUR : SANDTEX, (W - sw)/2 + sx*0.6, sandTop - 10, sw, shh + 60);
+  const wet = g.createLinearGradient(0, sandTop, 0, sandTop + 90); wet.addColorStop(0, 'rgba(70,50,40,0.45)'); wet.addColorStop(1, 'rgba(70,50,40,0)'); g.fillStyle = wet; g.fillRect(0, sandTop, W, 90);
+  if (dusk > 0){ g.fillStyle = `rgba(60,30,70,${dusk*0.45})`; g.fillRect(0, sandTop, W, H); }
+  g.restore();
+  g.strokeStyle = 'rgba(255,255,255,0.75)'; g.lineWidth = 3; g.beginPath(); for (let x = 0; x <= W; x += 24) g.lineTo(x, sandTop + wash + Math.sin(x*0.004 + t*0.7)*10 + Math.sin(x*0.05 + t*2)*2); g.stroke();
+  // scattered debris on the sand
+  if (opt.debris){ for (const d of BEACH_DEBRIS){ if (d.z > opt.debris) continue; const yy = sandTop + 40 + d.z*(H - sandTop - 40)*1.05, sc = 0.6 + d.z*1.6, xx = W/2 + (d.x - pan*0.3)*W*0.5*(0.7 + d.z*0.6);
+    g.save(); g.translate(xx, yy); g.rotate(d.rot); g.fillStyle = 'rgba(0,0,0,0.25)'; g.fillRect(-d.w*sc/2 + 3, -d.h*sc/2 + 4, d.w*sc, d.h*sc); g.fillStyle = d.c; g.fillRect(-d.w*sc/2, -d.h*sc/2, d.w*sc, d.h*sc); g.restore(); } }
+  return { hz, sandTop };
+}
+function person(g, x, y, s, t, ph, bag=true, col='#141821'){
+  const step = Math.sin(t*3 + ph); g.save(); g.translate(x, y); g.scale(s, s); g.fillStyle = col; g.strokeStyle = col; g.lineCap = 'round';
+  g.beginPath(); g.arc(0, -150, 13, 0, 7); g.fill(); g.lineWidth = 22; g.beginPath(); g.moveTo(0, -132); g.lineTo(0, -70); g.stroke();
+  g.lineWidth = 11; g.beginPath(); g.moveTo(0, -72); g.lineTo(step*16, -8); g.moveTo(0, -72); g.lineTo(-step*16, -8); g.stroke();
+  g.beginPath(); g.moveTo(0, -122); g.lineTo(18, -86 + step*4); g.stroke();
+  if (bag){ g.fillStyle = col; g.beginPath(); g.ellipse(28, -70 + step*4, 18, 24, 0.2, 0, 7); g.fill(); }
+  g.restore();
+}
+function turtleIcon(x, y, s, a, col=SAND, dead=false){
+  if (a <= 0) return; ctx.save(); ctx.translate(x, y); ctx.scale(s, s); ctx.globalAlpha = a; ctx.strokeStyle = col; ctx.lineWidth = 3/s*1.4; ctx.fillStyle = 'rgba(0,0,0,0)';
+  ctx.beginPath(); ctx.ellipse(0, 0, 36, 28, 0, 0, 7); ctx.stroke(); ctx.beginPath(); ctx.ellipse(0, 0, 20, 15, 0, 0, 7); ctx.stroke();
+  ctx.beginPath(); ctx.arc(44, 0, 10, 0, 7); ctx.stroke();
+  for (const [sx, sy] of [[1,1],[1,-1],[-1,1],[-1,-1]]){ ctx.beginPath(); ctx.ellipse(sx*22, sy*30, 16, 7, sx*sy*0.6, 0, 7); ctx.stroke(); }
+  if (dead){ ctx.beginPath(); ctx.moveTo(40, -4); ctx.lineTo(48, 4); ctx.moveTo(48, -4); ctx.lineTo(40, 4); ctx.stroke(); }
+  ctx.restore(); ctx.globalAlpha = 1;
+}
+function dolphinIcon(x, y, s, a, col=SAND){
+  if (a <= 0) return; ctx.save(); ctx.translate(x, y); ctx.scale(s, s); ctx.globalAlpha = a; ctx.strokeStyle = col; ctx.lineWidth = 3/s*1.4;
+  ctx.beginPath(); ctx.moveTo(-60, 10); ctx.quadraticCurveTo(-10, -30, 50, -4); ctx.lineTo(70, 0); ctx.lineTo(50, 6); ctx.quadraticCurveTo(0, 20, -60, 10); ctx.stroke();
+  ctx.beginPath(); ctx.moveTo(-4, -16); ctx.lineTo(4, -34); ctx.lineTo(14, -12); ctx.stroke(); ctx.beginPath(); ctx.moveTo(-60, 10); ctx.lineTo(-76, -4); ctx.moveTo(-60, 10); ctx.lineTo(-76, 22); ctx.stroke();
+  ctx.restore(); ctx.globalAlpha = 1;
+}
+function hatchling(g, x, y, s, ang, t, ph){
+  const fl = Math.sin(t*9 + ph)*0.5; g.save(); g.translate(x, y); g.rotate(ang); g.scale(s, s); g.fillStyle = '#1b1a1f';
+  g.beginPath(); g.ellipse(0, 0, 13, 10, 0, 0, 7); g.fill(); g.beginPath(); g.arc(14, 0, 5, 0, 7); g.fill();
+  for (const sy of [1, -1]){ g.save(); g.translate(5, sy*8); g.rotate(sy*(0.6 + fl)); g.beginPath(); g.ellipse(0, sy*5, 9, 3.5, 0, 0, 7); g.fill(); g.restore();
+    g.save(); g.translate(-8, sy*7); g.rotate(sy*(0.4 - fl)); g.beginPath(); g.ellipse(-2, sy*3, 5, 2.5, 0, 0, 7); g.fill(); g.restore(); }
+  g.restore();
+}
+
+// =====================================================================================
+// shared looks
+// =====================================================================================
+function lookMap(){ bloom.strength = 0.55; bloom.threshold = 0.8; }
+function darkPaper(g=bctx, tint='#0d1322'){ const gr = g.createRadialGradient(W/2, H*0.45, 100, W/2, H/2, W*0.75); gr.addColorStop(0, tint); gr.addColorStop(1, '#0d1422'); g.fillStyle = gr; g.fillRect(0, 0, W, H); }
+function card(x, y, w, h, a, accent=ORANGE, fill='rgba(20,28,44,0.92)'){
+  if (a <= 0) return; ctx.globalAlpha = a; ctx.fillStyle = fill; ctx.shadowColor = 'rgba(0,0,0,0.6)'; ctx.shadowBlur = 40; ctx.shadowOffsetY = 16; ctx.fillRect(x, y, w, h); ctx.shadowBlur = 0; ctx.shadowOffsetY = 0;
+  ctx.fillStyle = accent; ctx.fillRect(x, y, w, 5); ctx.globalAlpha = 1;
+}
+
+// =====================================================================================
+// CHAPTERS
+// =====================================================================================
+const S = {};   // scene functions keyed by name; each draws one frame at time t
+
+// ---- cold open: the fragment, then the rocket, then the question ----
+S.fragment = t=>{
+  const t0 = CH.c0.start, tP = Wt('c0', 'that', 2), tW = Wt('c0', 'word'), tSX = Wt('c0', 'spacex'), tM = Wt('c0', 'marks'), tB = Wt('c0', 'bites'), tT = Wt('c0', 'turtle');
+  photoDraw('sand', t, Wt('c0', 'it') - 0.6, tP + 0.5, [1.25, 0.1, 0.2], [1.45, 0.0, 0.1]); shade(0.3, 0.5, 0.25);
+  glowText('A word printed on it:', W/2, H/2 - 120, `italic 400 52px ${SERIF}`, 'rgba(255,255,255,0.92)', win(t, tW - 0.3, tM - 0.2), '');
+  const k = easeOut(smooth(tSX - 0.15, tSX + 0.5, t));
+  ctx.save(); ctx.translate(W/2, H/2); ctx.scale(lerp(1.06, 1, k), lerp(1.06, 1, k)); glowText('\u201cSpaceX\u201d', 0, 0, `600 170px ${SERIF}`, '#fff', smooth(tSX - 0.15, tSX + 0.2, t)*(1 - smooth(tP - 0.5, tP - 0.15, t)), ''); ctx.restore();
+  glowText('And marks along the edge that look like bites.', W/2, H/2 + 140, `italic 400 46px ${SERIF}`, SAND, win(t, tM - 0.2, tP + 0.3), '');
+  glowText('From a sea turtle, say the volunteers who found it.', W/2, H/2 + 205, `400 28px ${SANS}`, 'rgba(255,255,255,0.85)', win(t, tT - 0.4, tP + 0.3), '');
+  credit('Illustrative · a beach near Kennedy Space Center · Photo: NASA');
+};
+S.rocketReveal = t=>{
+  const tP = Wt('c0', 'that', 2), tL = Wt('c0', 'mexico', 2) - 0.3, tTx = Wt('c0', 'texas'), tQ = Wt('c0', 'simple'), tWho = Wt('c0', 'who', 2);
+  const cam = shot(t, [[tP - 0.4, { lon: -97.15, lat: 25.94, h: 0.25, tilt: 10, yaw: 0 }], [tL + 0.3, { lon: -97.0, lat: 26.3, h: 3.2, tilt: 38, yaw: -12, whip: 0.04 }],
+                      [tQ, { lon: -95.5, lat: 26.0, h: 9, tilt: 45, yaw: -18 }], [CH.c0.end + 3, { lon: -94.5, lat: 25.6, h: 12, tilt: 48, yaw: -22 }]]);
+  setCam(cam, t); lookMap(); drawMap({ border: smooth(tTx - 0.3, tTx + 0.4, t)*0.9 });
+  lensU.uMB.value.set(cam.mb || 0, 0);
+  const arc = [[...P.starbase, 0], [-96.6, 26.2, 0.9], [-95.2, 26.6, 2.4], [-92.5, 26.9, 4.0]];
+  const k = smooth(tL - 0.6, tQ, t); trajectory(arc, k, SAND, 1, 3.5);
+  pin(P.starbase, smooth(tL - 0.3, tL + 0.2, t), ORANGE, 'TEXAS', 'LAUNCH SITE', 1, 1, t);
+  pin(P.bagdad, smooth(tP, tP + 0.4, t)*(1 - smooth(tQ, tQ + 0.5, t)), TURQ, 'MEXICO', 'WHERE THE PIECE WAS FOUND', -1, 0, t);
+  const aq = smooth(tWho - 0.15, tWho + 0.35, t);
+  if (aq > 0){ ctx.globalAlpha = aq*0.4; ctx.fillStyle = '#04070d'; ctx.fillRect(0, 0, W, H); ctx.globalAlpha = 1;
+    glowText('Who cleans this up?', W/2, H/2, `600 124px ${SERIF}`, '#ffffff', aq, '', 'center'); }
+  footnote('POSITIONS APPROXIMATE', smooth(tL, tL + 0.5, t)*(1 - aq));
+  dustOff();
+};
+S.title = t=>{
+  const t0 = CH.c0.end + 0.2, t1 = CH.c1.start;
+  photoDraw('glint', t, t0 - 0.6, t1 + 0.6, [1.0, 0, 0.1], [1.12, 0.15, 0.2]); shade(0.25, 0.5, 0.2);
+  const k = easeOut(smooth(t0, t0 + 1.4, t)), k2 = easeOut(smooth(t0 + 0.8, t0 + 1.8, t)), a = 1 - smooth(t1 - 0.5, t1 - 0.05, t);
+  ctx.save(); ctx.translate(W/2, H/2 - 30); ctx.scale(lerp(1.04, 1, k), lerp(1.04, 1, k)); glowText('Not Ours.', 0, 0, `600 210px ${SERIF}`, '#ffffff', a*k, ''); ctx.restore();
+  const lw = 140*k2; ctx.globalAlpha = a*k2; ctx.fillStyle = ORANGE; ctx.fillRect(W/2 - lw/2, H/2 + 95, lw, 3); ctx.globalAlpha = 1;
+  glowText('Mexico, SpaceX, and the beach in between', W/2, H/2 + 150, `400 36px ${SANS}`, 'rgba(255,255,255,0.9)', a*k2, '');
+  credit('The Gulf of Mexico from the International Space Station · Photo: NASA', a);
+};
+
+// ---- Part 1: the neighbours ----
+S.neighbours = t=>{
+  const c = CH.c1, tK = Wt('c1', 'kilometres'), tSB = Wt('c1', 'starbase'), tMay = Wt('c1', 'may'), tV = Wt('c1', 'voted'), tTe = Wt('c1', 'tests'),
+        tBe = Wt('c1', 'beach'), tO = Wt('c1', 'other'), tPB = Wt('c1', 'playa'), tF = Wt('c1', 'fishermen'), tE = Wt('c1', 'endangered'),
+        tTwo = Wt('c1', 'two'), tOne = Wt('c1', 'one', 1), tLa = Wt('c1', 'launches', 2);
+  const cam = shot(t, [[c.start, { lon: -97.3, lat: 27.6, h: 5, tilt: 50, yaw: 10 }], [tK, { lon: -97.25, lat: 26.3, h: 1.6, tilt: 45, yaw: 0 }],
+    [tSB + 0.4, { lon: -97.16, lat: 26.0, h: 0.42, tilt: 40, yaw: -8 }], [tBe + 1.2, { lon: -97.17, lat: 26.03, h: 0.32, tilt: 46, yaw: -14 }],
+    [tPB + 0.3, { lon: -97.16, lat: 25.93, h: 0.34, tilt: 44, yaw: 12, whip: 0.03 }], [tE + 1.5, { lon: -97.18, lat: 25.93, h: 0.3, tilt: 50, yaw: 16 }],
+    [tTwo + 0.2, { lon: -97.2, lat: 25.97, h: 0.55, tilt: 30, yaw: 0 }], [c.end + 1, { lon: -97.0, lat: 26.05, h: 1.3, tilt: 48, yaw: -10 }]]);
+  setCam(cam, t); lookMap(); lensU.uMB.value.set(cam.mb || 0, 0);
+  drawMap({ border: 0.4 + 0.6*smooth(tK - 0.2, tK + 0.5, t) });
+  // distance between the launch site and the border
+  const aD = win(t, tK, tSB + 0.6);
+  if (aD > 0){ const [x1, y1] = proj(...P.starbase), [x2, y2] = proj(...P.mouth); ctx.globalAlpha = aD; ctx.setLineDash([8, 8]); ctx.strokeStyle = BONE; ctx.lineWidth = 2;
+    ctx.beginPath(); ctx.moveTo(x1, y1); ctx.lineTo(x2, y2); ctx.stroke(); ctx.setLineDash([]); ctx.globalAlpha = 1; tag((x1 + x2)/2 + 30, (y1 + y2)/2, 'A FEW KM', 'LAUNCH SITE TO THE BORDER', aD, BONE); }
+  pin(P.starbase, smooth(tSB - 0.2, tSB + 0.3, t), ORANGE, 'STARBASE, TEXAS', 'SPACEX LAUNCH SITE', 1, 1, t);
+  tag(W - 640, BAR + 180, 'CITY SINCE MAY 2025', 'INCORPORATED BY VOTE', win(t, tMay - 0.1, tTe), ORANGE);
+  // ballot: most voters work for SpaceX
+  const aV = win(t, tV - 0.1, tTe + 0.4);
+  if (aV > 0){ card(W - 640, BAR + 250, 520, 190, aV, ORANGE); spaced('WHO VOTED', W - 610, BAR + 290, `600 20px ${MONO}`, 'rgba(245,234,210,0.6)', aV, 4, 'left');
+    for (let i = 0; i < 20; i++){ const on = i < 15, k = smooth(tV + i*0.04, tV + i*0.04 + 0.2, t); ctx.globalAlpha = aV*k; ctx.fillStyle = on ? ORANGE : 'rgba(245,234,210,0.35)';
+      const x = W - 610 + (i % 10)*46, y = BAR + 325 + Math.floor(i/10)*48; ctx.beginPath(); ctx.arc(x + 14, y + 8, 9, 0, 7); ctx.fill(); ctx.fillRect(x + 3, y + 20, 22, 18); }
+    ctx.globalAlpha = 1; spaced('MOSTLY SPACEX EMPLOYEES', W - 610, BAR + 425, `700 22px ${MONO}`, BONE, aV, 3, 'left'); }
+  // beach closures: a striped barrier along the shore
+  const aC = win(t, tBe - 0.2, tO + 0.2);
+  if (aC > 0){ const a1 = proj(-97.152, 26.06), a2 = proj(-97.150, 25.965); ctx.globalAlpha = aC; ctx.lineWidth = 14; ctx.setLineDash([18, 14]); ctx.lineDashOffset = -t*40;
+    ctx.strokeStyle = RED; ctx.beginPath(); ctx.moveTo(a1[0], a1[1]); ctx.lineTo(a2[0], a2[1]); ctx.stroke(); ctx.setLineDash([]); ctx.globalAlpha = 1;
+    tag(a1[0] + 40, a1[1] + 40, 'BEACH CLOSED', 'FOR LAUNCHES · CITY HAS A SAY', aC, RED); }
+  pin(P.bagdad, smooth(tPB - 0.2, tPB + 0.3, t), TURQ, 'PLAYA BAGDAD', 'TAMAULIPAS · MEXICO', -1, 1, t);
+  // fishing boats and the turtle
+  const aF = win(t, tF - 0.2, tTwo);
+  for (let i = 0; i < 4; i++){ const [x, y] = proj(-97.10 + i*0.012, 25.90 + Math.sin(i)*0.01); ctx.globalAlpha = aF*smooth(tF + i*0.1, tF + i*0.1 + 0.3, t); ctx.fillStyle = BONE;
+    ctx.beginPath(); ctx.moveTo(x - 14, y); ctx.lineTo(x + 14, y); ctx.lineTo(x + 9, y + 7); ctx.lineTo(x - 9, y + 7); ctx.fill(); ctx.fillRect(x - 1, y - 16, 2, 16); ctx.globalAlpha = 1; }
+  const aT = win(t, tE - 0.2, tTwo + 0.2); const [tx, ty] = proj(-97.16, 25.915);
+  turtleIcon(tx, ty, 0.9, aT, TURQ); tag(tx - 70, ty + 90, "KEMP'S RIDLEY", 'THE MOST ENDANGERED SEA TURTLE', aT, TURQ, -1);
+  // two neighbours: two halos, then a launch
+  const aN = win(t, tTwo - 0.1, c.end + 1);
+  pin(P.starbase, aN, ORANGE, null, null, 1, 1, t); pin(P.bagdad, aN, TURQ, null, null, 1, 1, t + 0.5);
+  if (aN > 0){ spaced('TWO NEIGHBOURS', W/2, BAR + 110, `700 44px ${MONO}`, BONE, aN*(1 - smooth(tLa - 0.2, tLa + 0.2, t)), 10); }
+  const kL = smooth(tOne, c.end + 0.6, t);
+  trajectory([[...P.starbase, 0], [-97.1, 26.02, 0.08], [-96.9, 26.06, 0.35], [-96.5, 26.1, 0.9]], kL, SAND, 1, 3);
+  blast(P.starbase, t, tOne - 0.05, 0.4);
+  if (kL > 0) spaced('ONE OF THEM LAUNCHES ROCKETS', W/2, BAR + 110, `700 44px ${MONO}`, ORANGE, smooth(tLa - 0.2, tLa + 0.2, t)*win(t, tLa - 0.2, c.end + 1), 8);
+  footnote('POSITIONS APPROXIMATE · NATURAL EARTH DATA', 0.8);
+};
+
+// ---- Part 2: what goes up ----
+const F7 = [[...P.starbase, 0], [-94, 26.0, 2.5], [-88, 25.2, 4.5], [-82, 24.2, 5], [-76.5, 22.9, 4.4], [...P.tci, 3.6]];
+const F8 = [[...P.starbase, 0], [-94, 26.1, 2.5], [-88, 25.4, 4.5], [-82.5, 24.9, 5], [-79.0, 24.8, 4.4]];
+const ROUTES = [[P.miami, P.sanjuan], [[-80.3, 26.1], [-69.9, 18.5]], [[-81.4, 28.4], [-70.0, 19.5]], [[-73.8, 40.6], [-72.2, 18.6]], [[-84.4, 33.6], [-66.0, 18.4]], [P.miami, [-72.3, 19.0]]];
+S.goesUp = t=>{
+  const c = CH.c2, tF = Wt('c2', 'fail'), tJ = Wt('c2', 'january'), tBr = Wt('c2', 'broke'), tAir = Wt('c2', 'air'), tTurn = Wt('c2', 'turn'), tD = Wt('c2', 'debris'),
+        tMar = Wt('c2', 'march'), tHa = Wt('c2', 'happened'), tTw = Wt('c2', 'twenty'), tFo = Wt('c2', 'forty'), tThen = Wt('c2', 'then'), tNov = Wt('c2', 'november'),
+        tBo = Wt('c2', 'booster'), tEx = Wt('c2', 'exploded'), tAb = Wt('c2', 'aborted'), tFour = Wt('c2', 'four'), tPr = Wt('c2', 'prosecutor'), tCo = Wt('c2', 'collecting');
+  const cam = shot(t, [[c.start, { lon: -95.5, lat: 26.2, h: 5, tilt: 55, yaw: -20 }], [tJ, { lon: -90, lat: 25, h: 18, tilt: 40, yaw: -10 }],
+    [tBr, { lon: -80, lat: 24, h: 22, tilt: 42, yaw: -6 }], [tAir + 0.3, { lon: -74.5, lat: 22.5, h: 9, tilt: 48, yaw: -14 }], [tMar, { lon: -76.5, lat: 23.6, h: 11, tilt: 48, yaw: -10 }],
+    [tTw, { lon: -80.5, lat: 24.6, h: 16, tilt: 44, yaw: -4 }], [tThen + 0.2, { lon: -82, lat: 25, h: 20, tilt: 40, yaw: 0 }],
+    [tBo - 0.2, { lon: -96.5, lat: 26.1, h: 1.6, tilt: 52, yaw: -24, whip: 0.05 }], [tFour, { lon: -96.95, lat: 26.0, h: 1.0, tilt: 50, yaw: -18 }],
+    [c.end + 1, { lon: -97.12, lat: 25.95, h: 0.45, tilt: 48, yaw: -6 }]]);
+  setCam(cam, t, t > tEx && t < tEx + 0.6 ? 2 : 0); lookMap(); lensU.uMB.value.set(cam.mb || 0, 0); drawMap({ border: 0.5 });
+  // "tests fail": big words over the launch site
+  const aTF = 0;
+  if (aTF > 0){ ctx.fillStyle = `rgba(4,7,13,${aTF*0.45})`; ctx.fillRect(0, 0, W, H);
+    spaced('TEST.', W/2 - 330, H/2, `700 110px ${SERIF}`, BONE, aTF*smooth(c.start + 0.1, c.start + 0.4, t), 4); spaced('FAIL.', W/2 + 330, H/2, `700 110px ${SERIF}`, ORANGE, aTF*smooth(tF - 0.1, tF + 0.2, t), 4); }
+  // Flight 7, January 2025
+  dateStamp(t, tJ - 0.1, tMar - 0.3, 'JANUARY 2025');
+  const k7 = smooth(tJ, tBr + 0.2, t), r7 = trajectory(F7, k7, SAND, 1 - smooth(tMar - 0.4, tMar, t), 3);
+  blast(P.tci, t, tBr + 0.2, 0.9, 3.6);
+  // debris streaks falling from the breakup
+  const aDb = win(t, tBr + 0.2, tMar, 0.1, 0.5);
+  if (aDb > 0) for (let i = 0; i < 26; i++){ const u = clamp((t - tBr - 0.2)/2.5 - hash(i)*0.3); if (u <= 0) continue; const lo = P.tci[0] + (hash(i + 3) - .5)*3*u, la = P.tci[1] + (hash(i + 7) - .5)*1.6*u;
+    const [x1, y1] = proj(lo, la, 3.6*(1 - u)), [x2, y2] = proj(lo, la, 3.6*(1 - u) + 0.5); ctx.globalAlpha = aDb*(1 - u*0.6); ctx.strokeStyle = '#ffd7a0'; ctx.lineWidth = 2; ctx.beginPath(); ctx.moveTo(x1, y1); ctx.lineTo(x2, y2); ctx.stroke(); ctx.globalAlpha = 1; }
+  pin(P.tci, win(t, tD - 0.2, tMar), BONE, 'TURKS AND CAICOS', 'DEBRIS REPORTED · NO INJURIES', 1, 0, t);
+  // planes turning around
+  const aP = win(t, tAir - 0.3, tMar + 0.2);
+  if (aP > 0) ROUTES.forEach(([a, b], i)=>{
+    const turn = smooth(tTurn + i*0.08, tTurn + i*0.08 + 1.0, t), u0 = 0.25 + hash(i)*0.2, u = u0 + (t - tAir)*0.02 - turn*0.06;
+    const lo = lerp(a[0], b[0], u), la = lerp(a[1], b[1], u), [x, y] = proj(lo, la, 0.4), [xa, ya] = proj(lerp(a[0], b[0], u + 0.01), lerp(a[1], b[1], u + 0.01), 0.4);
+    const ang = Math.atan2(ya - y, xa - x) + Math.PI*easeOut(turn); ctx.globalAlpha = aP*0.25; ctx.setLineDash([4, 8]); ctx.strokeStyle = BONE; ctx.lineWidth = 1.5; const [ax, ay] = proj(a[0], a[1], 0.4), [bx2, by2] = proj(b[0], b[1], 0.4);
+    ctx.beginPath(); ctx.moveTo(ax, ay); ctx.lineTo(bx2, by2); ctx.stroke(); ctx.setLineDash([]); ctx.globalAlpha = 1; plane(x, y, ang, aP, turn > 0.5 ? ORANGE : BONE, 1.1); });
+  tag(120, BAR + 150, 'FLIGHTS DIVERTED', 'AIR TRAFFIC CONTROL, JAN 2025', win(t, tTurn, tMar), ORANGE);
+  // Flight 8, March 2025: 28 diverted, 40 held
+  dateStamp(t, tMar - 0.1, tThen, 'MARCH 2025');
+  trajectory(F8, smooth(tMar, tHa + 0.6, t), SAND, 1 - smooth(tThen - 0.2, tThen + 0.3, t), 3); blast(P.bahamas.map((v, i)=> i ? 24.8 : -79.0), t, tHa + 0.6, 0.7, 4.4);
+  const aC = win(t, tTw - 0.2, tThen + 0.3);
+  if (aC > 0){ card(W/2 - 560, H - BAR - 300, 1120, 220, aC, ORANGE); counter(t, tTw, tTw + 0.9, 0, 28, W/2 - 300, H - BAR - 200, 110, ORANGE, aC);
+    spaced('FLIGHTS DIVERTED', W/2 - 300, H - BAR - 120, `600 24px ${MONO}`, BONE, aC, 5); counter(t, tFo, tFo + 0.9, 0, 40, W/2 + 300, H - BAR - 200, 110, BONE, aC*smooth(tFo - 0.2, tFo, t));
+    spaced('HELD IN THE AIR', W/2 + 300, H - BAR - 120, `600 24px ${MONO}`, BONE, aC*smooth(tFo - 0.2, tFo, t), 5); footnote('FAA FIGURES', aC); }
+  // holding patterns
+  if (aC > 0) for (let i = 0; i < 12; i++){ const [x, y] = proj(-81 + (hash(i)*8 - 4), 25.5 + (hash(i + 5)*5 - 2.5), 0.4); const ph = t*1.4 + i; plane(x + Math.cos(ph)*16, y + Math.sin(ph)*8, ph + Math.PI/2, aC*smooth(tFo, tFo + 0.4, t), BONE, 0.7); }
+  // November 13, 2026: the booster
+  dateStamp(t, tNov - 0.1, tFour, 'NOV 13, 2026');
+  const kB = smooth(tBo - 0.3, tEx, t);
+  trajectory([[-96.6, 26.2, 1.2], [-96.75, 26.1, 0.6], [...P.boom, 0.15]], kB, SAND, 1 - smooth(tEx + 0.2, tEx + 0.6, t), 3);
+  blast(P.boom, t, tEx, 0.8, 0.15);
+  tag(W/2 + 80, BAR + 200, 'BOOSTER EXPLODES', 'AFTER ABORTING ITS RETURN', win(t, tAb - 0.3, tFour + 0.3), ORANGE);
+  if (t > tEx){ lensU.uCA.value = 1 + 4*Math.exp(-(t - tEx)*4); lensU.uLeak.value = 0.6*Math.exp(-(t - tEx)*3); lensU.uLeakPos.value.set(0.55, 0.45); }
+  // debris drifting south to Playa Bagdad over four days
+  const aDr = smooth(tFour - 0.4, tFour, t);
+  if (aDr > 0){ const days = clamp((t - tFour)/2.2)*4;
+    for (let i = 0; i < 40; i++){ const u = clamp(days/4 + hash(i)*0.15 - 0.1), lo = lerp(P.boom[0] + (hash(i) - .5)*0.06, -97.145 - hash(i + 2)*0.01, u), la = lerp(P.boom[1] + (hash(i + 1) - .5)*0.05, 25.93 + hash(i + 4)*0.03, u);
+      const [x, y] = proj(lo, la); ctx.globalAlpha = aDr; ctx.fillStyle = hash(i + 9) > .5 ? BONE : SAND; ctx.fillRect(x - 2, y - 2, 4, 4); ctx.globalAlpha = 1; }
+    // current arrows
+    for (let i = 0; i < 4; i++){ const [x1, y1] = proj(-97.0 + i*0.02, 26.0 - i*0.005), [x2, y2] = proj(-97.08 + i*0.02, 25.95 - i*0.005); ctx.globalAlpha = aDr*0.5; ctx.strokeStyle = TURQ; ctx.lineWidth = 2;
+      ctx.beginPath(); ctx.moveTo(x1, y1); ctx.lineTo(x2, y2); ctx.stroke(); ctx.globalAlpha = 1; }
+    spaced('+' + Math.min(4, Math.floor(days + 0.001)) + ' DAYS', W - 140, BAR + 170, `700 34px ${MONO}`, TURQ, aDr*(1 - smooth(c.end, c.end + 0.5, t)), 4, 'right'); }
+  pin(P.bagdad, smooth(tPr - 0.3, tPr, t), TURQ, 'PROFEPA', "MEXICO'S ENVIRONMENTAL PROSECUTOR · NOV 17", -1, 1, t);
+  footnote('TRAJECTORIES ILLUSTRATIVE', 0.7);
+};
+
+// ---- Part 3: the beach ----
+S.beachOv = t=>{
+  const c = CH.c3, tSm = Wt('c3', 'small'), tTon = Wt('c3', 'ton'), tFive = Wt('c3', 'five'), tPl = Wt('c3', 'plastic'), tFif = Wt('c3', 'fifteen'),
+        tDead = Wt('c3', 'dead'), tNob = Wt('c3', 'nobody'), tNv = Wt('c3', 'not', 1), tNg = Wt('c3', 'not', 2), tNs = Wt('c3', 'not', 3),
+        tBut = Wt('c3', 'but'), tBaby = Wt('c3', 'baby'), tSome = Wt('c3', 'some'), tRk = Wt('c3', 'rocket');
+  shade();
+  const aI = win(t, tSm - 0.2, tTon - 0.4);
+  if (aI > 0){ ctx.globalAlpha = aI; ctx.fillStyle = ORANGE; ctx.fillRect(120, H - BAR - 210, 70*easeOut(smooth(tSm - 0.2, tSm + 0.4, t)), 3); ctx.globalAlpha = 1;
+    glowText('Conibio Global', 120, H - BAR - 160, `600 60px ${SERIF}`, '#fff', aI, '', 'left');
+    glowText('A local conservation group cleaning Playa Bagdad since late 2024', 122, H - BAR - 104, `400 26px ${SANS}`, 'rgba(255,255,255,0.9)', aI, '', 'left'); }
+  const aN = win(t, tTon - 0.2, tPl - 0.35);
+  if (aN > 0){ ctx.fillStyle = `rgba(0,0,0,${aN*0.25})`; ctx.fillRect(0, 0, W, H);
+    glowText('1 ton+', W/2 - 330, H/2 - 20, `600 160px ${SERIF}`, '#fff', aN, ''); glowText('of debris', W/2 - 330, H/2 + 85, `400 32px ${SANS}`, 'rgba(255,255,255,0.9)', aN, '');
+    const a5 = aN*smooth(tFive - 0.2, tFive + 0.2, t); ctx.globalAlpha = aN*0.6; ctx.fillStyle = '#fff'; ctx.fillRect(W/2 - 1, H/2 - 120, 2, 240); ctx.globalAlpha = 1;
+    glowText('500 m', W/2 + 330, H/2 - 20, `600 160px ${SERIF}`, '#fff', a5, ''); glowText('of sand', W/2 + 330, H/2 + 85, `400 32px ${SANS}`, 'rgba(255,255,255,0.9)', a5, '');
+    footnote("Conibio Global's own figures · not every piece has been shown to be SpaceX's", aN); }
+  ['Plastic.', 'Rubber.', 'Adhesive.'].forEach((s, i)=>{ const tt = tPl + i*0.55; glowText(s, W/2 + (i - 1)*440, H/2, `italic 400 100px ${SERIF}`, '#fff', win(t, tt - 0.15, tFif - 0.25), ''); });
+  const aG = win(t, tFif - 0.15, tDead - 0.45);
+  if (aG > 0){ ctx.fillStyle = `rgba(0,0,0,${aG*0.5})`; ctx.fillRect(0, 0, W, H); const n = Math.floor(1500*easeOut(smooth(tFif - 0.1, tFif + 1.4, t)));
+    for (let i = 0; i < n; i++){ const x = W/2 - 750 + (i % 75)*20, y = H/2 - 210 + Math.floor(i/75)*18; ctx.globalAlpha = aG*0.85; ctx.fillStyle = i % 9 === 0 ? ORANGE : '#f4efe4'; ctx.fillRect(x, y, 9, 9); }
+    ctx.globalAlpha = 1; counter(t, tFif - 0.1, tFif + 1.4, 0, 1500, W/2, H/2 + 230, 100, '#fff', aG, '+'); glowText('pieces, by their count', W/2, H/2 + 305, `400 28px ${SANS}`, 'rgba(255,255,255,0.88)', aG, ''); }
+  const dim = win(t, tDead - 0.35, tBut - 0.1, 0.4, 0.5);
+  if (dim > 0){ glowText('Dead turtles. Dead dolphins.', W/2, H/2 - 130, `italic 400 76px ${SERIF}`, '#fff', dim*smooth(tDead - 0.2, tDead + 0.3, t), '');
+    const aS = smooth(tNob - 0.1, tNob + 0.2, t)*dim; glowText('Cause of death', W/2, H/2 + 5, `400 30px ${SANS}`, 'rgba(255,255,255,0.8)', aS, '');
+    glowText('Not proven', W/2, H/2 + 72, `600 70px ${SANS}`, ORANGE, aS, '');
+    ['the volunteers.', 'the government.', 'SpaceX.'].forEach((s, i)=>{ const tt = [tNv, tNg, tNs][i]; glowText('Not ' + s, W/2 + (i - 1)*440, H - BAR - 140, `400 38px ${SERIF}`, '#fff', smooth(tt - 0.1, tt + 0.2, t)*dim, ''); }); }
+  tag(140, BAR + 200, 'TURTLE TRACKS', 'FROM THE NEST TO THE SEA', win(t, tBaby - 0.4, tSome - 0.3), TURQ);
+  glowText('Rocket parts, on a nesting beach.', W/2, H - BAR - 130, `italic 400 54px ${SERIF}`, '#fff', win(t, tRk - 0.3, c.end + 1.2), '');
+};
+S.beachDim = t=>{ lensU.uDesat.value = 0.8; ctx.fillStyle = 'rgba(0,0,0,0.5)'; ctx.fillRect(0, 0, W, H); S.beachOv(t); };
+
+// ---- Part 4: not ours ----
+S.notOurs = t=>{
+  const c = CH.c4, tSay = Wt('c4', 'say'), tCon = Wt('c4', 'conclusively'), tTox = Wt('c4', 'materials'), tTr = Wt('c4', 'recovery'), tRe = Wt('c4', 'ready'),
+        tPres = Wt('c4', 'president'), tCont = Wt('c4', 'contamination', 1), tSide = Wt('c4', 'side'), tCont2 = Wt('c4', 'contamination', 2), tTres = Wt('c4', 'trespassing', 2),
+        tSome = Wt('c4', 'some'), tSure = Wt('c4', 'sure'), tStudy = Wt('c4', 'study'), tJuly = Wt('c4', 'july'), tPub = Wt('c4', 'public');
+  darkPaper(bctx, '#2a3854');
+  // A: SpaceX's statement as a document, Mexico's president's line opposite
+  const aA = win(t, c.start - 0.2, tSide - 0.1, 0.4, 0.4);
+  if (aA > 0){ const drift = (t - c.start)*4; card(140 - drift, BAR + 90, 900, 620, aA, BONE);
+    spaced('SPACEX SAYS', 190 - drift, BAR + 150, `700 30px ${MONO}`, BONE, aA, 6, 'left');
+    const lines = [[tCon, 'NOT CONCLUSIVELY SHOWN', 'that the debris in Mexico is ours'], [tTox, 'NO CHEMICAL OR TOXIC RISK', 'from its materials'], [tTr, 'RECOVERY SLOWED', 'by people trespassing'], [tRe, 'READY TO HELP', 'if Mexico asks']];
+    lines.forEach(([tt, l1, l2], i)=>{ const a = aA*smooth(tt - 0.2, tt + 0.2, t), y = BAR + 240 + i*120;
+      ctx.globalAlpha = a; ctx.fillStyle = BONE; ctx.fillRect(190 - drift, y - 16, 10, 10); ctx.globalAlpha = 1;
+      spaced(typed(l1, t, tt - 0.2, 0.45), 222 - drift, y - 10, `700 30px ${MONO}`, BONE, a, 2, 'left'); text(l2, 222 - drift, y + 30, `italic 400 30px ${SERIF}`, 'rgba(245,234,210,0.75)', a); });
+    footnote('SPACEX STATEMENTS AS REPORTED, 2025–2026', aA);
+    const aM = aA*smooth(tPres - 0.2, tPres + 0.3, t); card(1110 + drift, BAR + 260, 680, 300, aM, ORANGE);
+    spaced("MEXICO'S PRESIDENT", 1150 + drift, BAR + 320, `700 26px ${MONO}`, ORANGE, aM, 6, 'left');
+    text('"There is', 1150 + drift, BAR + 410, `italic 700 64px ${SERIF}`, BONE, aM*smooth(tCont - 0.6, tCont - 0.3, t)); text('contamination."', 1150 + drift, BAR + 485, `italic 700 64px ${SERIF}`, ORANGE, aM*smooth(tCont - 0.2, tCont + 0.1, t));
+    spaced('JUNE 2025', 1150 + drift, BAR + 530, `500 18px ${MONO}`, 'rgba(245,234,210,0.55)', aM, 4, 'left'); }
+  // B: split screen across the border line
+  const aB = win(t, tSide - 0.2, tSome - 0.1, 0.4, 0.4);
+  if (aB > 0){ const k = easeOut(smooth(tSide - 0.2, tSide + 0.5, t)), mid = W/2 + Math.sin(t*0.8)*6;
+    bctx.globalAlpha = aB; const gl = bctx.createLinearGradient(0, 0, mid, 0); gl.addColorStop(0, '#0e3036'); gl.addColorStop(1, '#16444a'); bctx.fillStyle = gl; bctx.fillRect(0, 0, mid*k, H);
+    const gr = bctx.createLinearGradient(mid, 0, W, 0); gr.addColorStop(0, '#3a2016'); gr.addColorStop(1, '#22140e'); bctx.fillStyle = gr; bctx.fillRect(W - (W - mid)*k, 0, (W - mid)*k, H); bctx.globalAlpha = 1;
+    ctx.globalAlpha = aB; ctx.strokeStyle = 'rgba(255,106,26,0.25)'; ctx.lineWidth = 18; ctx.beginPath(); for (let y = 0; y <= H; y += 20) ctx.lineTo(mid + Math.sin(y*0.02 + t)*8, y); ctx.stroke();
+    ctx.strokeStyle = ORANGE; ctx.lineWidth = 3; ctx.stroke(); ctx.globalAlpha = 1;
+    spaced('MEXICO', W*0.25, BAR + 120, `600 26px ${MONO}`, TURQ, aB, 10); spaced('SPACEX', W*0.75, BAR + 120, `600 26px ${MONO}`, ORANGE, aB, 10);
+    const a1 = aB*smooth(tCont2 - 0.2, tCont2 + 0.2, t), a2 = aB*smooth(tTres - 0.2, tTres + 0.2, t);
+    ctx.save(); ctx.translate(W*0.25, H/2); ctx.scale(lerp(1.15, 1, easeOut(a1)), lerp(1.15, 1, easeOut(a1))); glowText('CONTAMINATION', 0, 0, `800 84px ${MONO}`, BONE, a1, 'rgba(70,208,198,0.6)'); ctx.restore();
+    ctx.save(); ctx.translate(W*0.75, H/2); ctx.scale(lerp(1.15, 1, easeOut(a2)), lerp(1.15, 1, easeOut(a2))); glowText('TRESPASSING', 0, 0, `800 84px ${MONO}`, BONE, a2, 'rgba(255,106,26,0.6)'); ctx.restore();
+    lensU.uLeak.value = 0.25*Math.exp(-Math.pow((t - tSide)/0.5, 2)); lensU.uLeakPos.value.set(0.5, 0.5); }
+  // C: the fragment again, with a question mark
+  const aC = win(t, tSome - 0.2, tStudy - 0.2);
+  if (aC > 0){ photoDraw('sand_blur', t, tSome - 0.6, tStudy + 0.6, [1.1, -0.1, 0.4], [1.2, 0.1, 0.3]); bctx.fillStyle = `rgba(4,7,13,${1 - aC})`; bctx.fillRect(0, 0, W, H); credit('Illustrative · Photo: NASA', aC); ctx.fillStyle = `rgba(0,0,0,${aC*0.42})`; ctx.fillRect(0, 0, W, H);
+    const sc = lerp(0.8, 0.9, smooth(tSome, tStudy, t)); 
+    glowText('Printed on some pieces:', W*0.38, H*0.5 - 110, `italic 400 50px ${SERIF}`, 'rgba(255,255,255,0.9)', aC, ''); glowText('\u201cSpaceX\u201d', W*0.38, H*0.5 + 20, `600 150px ${SERIF}`, '#fff', aC, '');
+    const aq = smooth(tSure - 0.2, tSure + 0.15, t)*aC; ctx.save(); ctx.translate(W*0.78, H*0.5); ctx.scale(lerp(2, 1, easeBack(aq)), lerp(2, 1, easeBack(aq)));
+    glowText('?', 0, 0, `600 300px ${SERIF}`, ORANGE, aq, '', 'center'); ctx.restore();
+    spaced('SPACEX: NOT CONCLUSIVELY LINKED', W*0.78, H*0.5 + 200, `700 24px ${MONO}`, BONE, aq, 3); }
+  // D: the study nobody can read
+  const aD = win(t, tStudy - 0.3, c.end + 1.0);
+  if (aD > 0){ const k = easeOut(smooth(tStudy - 0.3, tStudy + 0.6, t)), x = W/2, y = H/2 + (1 - k)*40;
+    ctx.save(); ctx.globalAlpha = aD; ctx.translate(x, y); ctx.rotate(-0.03); ctx.fillStyle = '#c9a978'; ctx.shadowColor = 'rgba(0,0,0,0.6)'; ctx.shadowBlur = 50;
+    ctx.fillRect(-380, -250, 760, 500); ctx.fillRect(-380, -290, 260, 50); ctx.shadowBlur = 0; ctx.fillStyle = '#b8955f'; ctx.fillRect(-380, -250, 760, 60); ctx.restore(); ctx.globalAlpha = 1;
+    spaced('GOVERNMENT DEBRIS STUDY', x, y - 90, `700 36px ${MONO}`, '#2a1d10', aD, 4); spaced('NAVY · ENVIRONMENT MINISTRY', x, y - 40, `600 22px ${MONO}`, '#4a3620', aD, 4);
+    spaced('COMPLETED: JULY 2025', x, y + 20, `700 26px ${MONO}`, '#2a1d10', aD*smooth(tJuly - 0.2, tJuly + 0.2, t), 4);
+    // lock
+    const al = aD*smooth(tPub - 0.6, tPub - 0.2, t); ctx.globalAlpha = al; ctx.strokeStyle = '#2a1d10'; ctx.lineWidth = 10; ctx.beginPath(); ctx.arc(x, y + 105, 34, Math.PI, 0); ctx.stroke(); ctx.fillStyle = '#2a1d10'; ctx.fillRect(x - 50, y + 105, 100, 80); ctx.globalAlpha = 1;
+    stamp(t, tPub - 0.15, c.end + 1.4, 'NOT PUBLISHED', null, -0.12, x + 120, y + 150, 70, RED); }
+  dustPrep(); dustField(t, 0.5, 'warm', [0.1, 0.06], 10, 1.0); bloom.strength = 0.5; bloom.threshold = 0.85;
+};
+
+// ---- Part 5: the bill ----
+S.bill = t=>{
+  const c = CH.c5, tDec = Wt('c5', 'december'), tSev = Wt('c5', 'seven'), tSix = Wt('c5', 'sixteen'), tFed = Wt('c5', 'federal'), tAsk = Wt('c5', 'asked', 1), tRem = Wt('c5', 'remove'),
+        tAsk2 = Wt('c5', 'asked', 2), tNavy = Wt('c5', 'navy'), tFif = Wt('c5', 'fifty'), tFaa = Wt('c5', 'f-a-a'), tDip = Wt('c5', 'diplomatic'), tThat = Wt('c5', "that's"),
+        tStr = Wt('c5', 'strange'), tTre = Wt('c5', 'treaties'), tCountry = Wt('c5', 'country', 2), tNot = Wt('c5', 'not'), tReal = Wt('c5', 'real', 2), tWash = Wt('c5', 'washington'), tRules = Wt('c5', 'rules');
+  const mapOn = t < tStr - 0.2;
+  if (mapOn){
+    const cam = shot(t, [[c.start, { lon: -92, lat: 25.5, h: 18, tilt: 35, yaw: 0 }], [tFed + 0.5, { lon: -88, lat: 28, h: 20, tilt: 36, yaw: 4 }], [tAsk + 0.4, { lon: -88.5, lat: 27.5, h: 19, tilt: 38, yaw: 4 }],
+      [tNavy, { lon: -91, lat: 25, h: 15, tilt: 45, yaw: -10, whip: 0.03 }], [tFaa, { lon: -91.5, lat: 25.3, h: 13, tilt: 48, yaw: -14 }], [tStr, { lon: -90, lat: 26, h: 18, tilt: 40, yaw: -6 }]]);
+    setCam(cam, t); lookMap(); lensU.uMB.value.set(cam.mb || 0, 0); drawMap({ border: 0.7 });
+    dateStamp(t, tDec - 0.1, tNavy - 0.3, 'DECEMBER 7, 2026');
+    // seven agencies, sixteen pages flying from Mexico City to Washington
+    pin(P.cdmx, win(t, tSev - 0.3, tNavy), TURQ, '7 MEXICAN AGENCIES', '', -1, 0, t); pin(P.dc, win(t, tFed - 0.3, tNavy), ORANGE, 'FAA', 'WASHINGTON', 1, 0, t);
+    const kP = smooth(tSix - 0.1, tFed + 0.6, t); trajectory([[...P.cdmx, 0], [-93, 25, 3], [-85, 32, 3], [...P.dc, 0]], kP, BONE, win(t, tSix - 0.2, tNavy), 2, false, true);
+    for (let i = 0; i < 16; i++){ const u = clamp(kP*1.15 - i*0.012); if (u <= 0 || u >= 1) continue; const lo = lerp(P.cdmx[0], P.dc[0], u), la = lerp(P.cdmx[1], P.dc[1], u) + Math.sin(u*Math.PI)*4*0, [x, y] = proj(lo, la, Math.sin(u*Math.PI)*3);
+      ctx.save(); ctx.translate(x + i*2, y - i*2); ctx.rotate(Math.sin(t*3 + i)*0.4); ctx.globalAlpha = 0.9; ctx.fillStyle = BONE; ctx.fillRect(-12, -16, 24, 32); ctx.fillStyle = '#9a8a70'; for (let l = 0; l < 4; l++) ctx.fillRect(-8, -10 + l*7, 16, 2); ctx.restore(); }
+    ctx.globalAlpha = 1;
+    const aR = win(t, tAsk - 0.3, tNavy - 0.1);
+    if (aR > 0){ card(120, H - BAR - 330, 980, 260, aR, TURQ); spaced('MEXICO ASKS', 160, H - BAR - 285, `700 24px ${MONO}`, TURQ, aR, 6, 'left');
+      spaced(typed('1  MAKE SPACEX PAY TO REMOVE DEBRIS', t, tAsk, 0.8), 160, H - BAR - 220, `700 28px ${MONO}`, BONE, aR, 2, 'left'); spaced(typed('   FROM MEXICAN WATERS', t, tRem, 0.6), 160, H - BAR - 182, `500 24px ${MONO}`, 'rgba(245,234,210,0.75)', aR, 2, 'left');
+      spaced(typed('2  REAL-TIME WARNINGS WHEN A ROCKET', t, tAsk2, 0.8), 160, H - BAR - 128, `700 28px ${MONO}`, BONE, aR*smooth(tAsk2 - 0.2, tAsk2, t), 2, 'left');
+      spaced(typed('   EXPLODES OR LOSES PARTS', t, tAsk2 + 0.8, 0.6), 160, H - BAR - 90, `500 24px ${MONO}`, 'rgba(245,234,210,0.75)', aR, 2, 'left'); }
+    // the navy's estimate: up to 50 large pieces a year
+    const aN = win(t, tNavy - 0.2, tStr - 0.2);
+    if (aN > 0){ const n = Math.floor(50*easeOut(smooth(tFif - 0.3, tFif + 1.5, t)));
+      for (let i = 0; i < n; i++){ const lo = -97 + hash(i)*15, la = 20 + hash(i + 50)*9, drop = clamp((t - tFif + 0.3 - i*0.03)/0.6), [x, y] = proj(lo, la, (1 - easeOut(drop))*3);
+        ctx.globalAlpha = aN; ctx.fillStyle = BONE; ctx.save(); ctx.translate(x, y); ctx.rotate(hash(i)*3); ctx.fillRect(-5, -3, 10, 6); ctx.restore();
+        if (drop >= 1){ ctx.strokeStyle = 'rgba(70,208,198,0.5)'; ctx.lineWidth = 1.5; ctx.beginPath(); ctx.arc(x, y, 6 + ((t*1.2 + hash(i)) % 1)*14, 0, 7); ctx.stroke(); } }
+      ctx.globalAlpha = 1; card(W - 640, BAR + 60, 520, 230, aN, TURQ); counter(t, tFif - 0.3, tFif + 1.5, 0, 50, W - 380, BAR + 155, 110, BONE, aN);
+      spaced('LARGE PIECES A YEAR', W - 380, BAR + 230, `600 22px ${MONO}`, BONE, aN, 4); spaced("MEXICAN NAVY'S WARNING · 'UP TO'", W - 380, BAR + 265, `500 16px ${MONO}`, 'rgba(245,234,210,0.6)', aN, 3); }
+    // the FAA's answer
+    const aF = win(t, tFaa - 0.2, tStr - 0.2);
+    if (aF > 0){ ctx.fillStyle = `rgba(4,7,13,${aF*0.6})`; ctx.fillRect(0, 0, W, H); card(W/2 - 560, H/2 - 170, 1120, 340, aF, ORANGE);
+      spaced('THE FAA', W/2 - 510, H/2 - 120, `700 26px ${MONO}`, ORANGE, aF, 6, 'left');
+      text('"Engaged with Mexico through', W/2 - 510, H/2 - 40, `italic 700 54px ${SERIF}`, BONE, aF*smooth(tDip - 0.8, tDip - 0.4, t)); text('diplomatic channels."', W/2 - 510, H/2 + 30, `italic 700 54px ${SERIF}`, BONE, aF*smooth(tDip - 0.3, tDip, t));
+      spaced('RESPONSE TO THE CLEANUP REQUEST:  —', W/2 - 510, H/2 + 110, `600 24px ${MONO}`, 'rgba(245,234,210,0.6)', aF*smooth(tThat - 0.2, tThat + 0.2, t), 3, 'left'); }
+  } else {
+    // the liability diagram
+    darkPaper(bctx, '#2a3854'); const a = smooth(tStr - 0.2, tStr + 0.3, t);
+    spaced('1972 SPACE LIABILITY CONVENTION', W/2, BAR + 90, `700 30px ${MONO}`, SAND, a*smooth(tTre - 0.3, tTre + 0.2, t), 8);
+    const node = (x, y, l1, l2, col, al, crossed=0)=>{ if (al <= 0) return; ctx.globalAlpha = al; ctx.fillStyle = 'rgba(10,15,26,0.92)'; ctx.strokeStyle = col; ctx.lineWidth = 3; ctx.beginPath(); ctx.roundRect(x - 200, y - 70, 400, 140, 14); ctx.fill(); ctx.stroke(); ctx.globalAlpha = 1;
+      spaced(l1, x, y - 12, `800 40px ${MONO}`, BONE, al, 4); spaced(l2, x, y + 34, `500 18px ${MONO}`, 'rgba(245,234,210,0.6)', al, 3);
+      if (crossed > 0){ ctx.globalAlpha = al; ctx.strokeStyle = RED; ctx.lineWidth = 8; ctx.beginPath(); ctx.moveTo(x - 210, y - 80); ctx.lineTo(x - 210 + 420*crossed, y - 80 + 160*crossed); ctx.stroke(); ctx.globalAlpha = 1; } };
+    const arrow = (x1, y1, x2, y2, col, k)=>{ if (k <= 0) return; const x = lerp(x1, x2, k), y = lerp(y1, y2, k); ctx.strokeStyle = col; ctx.lineWidth = 4; ctx.beginPath(); ctx.moveTo(x1, y1); ctx.lineTo(x, y); ctx.stroke();
+      const an = Math.atan2(y2 - y1, x2 - x1); ctx.fillStyle = col; ctx.beginPath(); ctx.moveTo(x, y); ctx.lineTo(x - 18*Math.cos(an - 0.4), y - 18*Math.sin(an - 0.4)); ctx.lineTo(x - 18*Math.cos(an + 0.4), y - 18*Math.sin(an + 0.4)); ctx.fill(); };
+    const kDmg = smooth(tStr + 0.6, tCountry - 0.3, t);
+    node(W/2, H/2 - 160, 'DAMAGE', 'IN ANOTHER COUNTRY', TURQ, a*smooth(tStr + 0.6, tStr + 1, t));
+    node(W/2 - 420, H/2 + 170, 'SPACEX', 'THE COMPANY', SAND2, a*smooth(tCountry - 1.2, tCountry - 0.8, t), smooth(tNot - 0.1, tNot + 0.3, t));
+    node(W/2 + 420, H/2 + 170, 'USA', 'THE LAUNCHING STATE', ORANGE, a*smooth(tCountry - 0.3, tCountry + 0.2, t));
+    arrow(W/2 + 60, H/2 - 90, W/2 + 360, H/2 + 100, ORANGE, kDmg*smooth(tCountry - 0.2, tCountry + 0.4, t));
+    spaced('RESPONSIBLE', W/2 + 330, H/2 - 10, `700 24px ${MONO}`, ORANGE, smooth(tCountry, tCountry + 0.4, t), 5);
+    const aW = smooth(tReal - 0.3, tReal + 0.2, t);
+    if (aW > 0){ bctx.fillStyle = `rgba(4,7,13,${aW*0.75})`; bctx.fillRect(0, 0, W, H); ctx.globalAlpha = aW*0.85; ctx.fillStyle = '#04070d'; ctx.fillRect(0, 0, W, H); ctx.globalAlpha = 1;
+      spaced("MEXICO'S REAL OPPONENT", W/2, H/2 - 170, `600 30px ${MONO}`, SAND, aW, 8);
+      text('SPACEX', W/2, H/2, `800 150px ${MONO}`, BONE, aW*(1 - smooth(tWash - 0.5, tWash - 0.15, t)), 'center');
+      const ax = smooth(tWash - 0.8, tWash - 0.4, t); ctx.globalAlpha = aW*ax*(1 - smooth(tWash - 0.5, tWash - 0.15, t)); ctx.strokeStyle = RED; ctx.lineWidth = 12; ctx.beginPath(); ctx.moveTo(W/2 - 330, H/2 + 10); ctx.lineTo(W/2 - 330 + 660*ax, H/2 - 10); ctx.stroke(); ctx.globalAlpha = 1;
+      ctx.save(); const kw = easeBack(smooth(tWash - 0.15, tWash + 0.3, t)); ctx.translate(W/2, H/2 + 10); ctx.scale(lerp(1.6, 1, kw), lerp(1.6, 1, kw)); glowText('WASHINGTON', 0, 0, `800 150px ${MONO}`, ORANGE, aW*smooth(tWash - 0.15, tWash + 0.1, t), 'rgba(255,106,26,0.7)', 'center', 40); ctx.restore();
+      const aRu = smooth(tRules - 0.2, tRules + 0.3, t); text('Rules written for governments.', W/2, H/2 + 180, `italic 400 46px ${SERIF}`, BONE, aW*aRu, 'center');
+      text('Rockets that belong to companies.', W/2, H/2 + 240, `italic 400 46px ${SERIF}`, SAND, aW*smooth(tRules + 1.5, tRules + 2.0, t), 'center'); }
+    dustPrep(); dustField(t, 0.45, 'warm', [0.08, 0.05], 10, 1.0);
+  }
+  bloom.strength = 0.5;
+};
+
+// ---- Part 6: 456 ----
+const ARCS = (()=>{ const r = rng(456), a = []; for (let i = 0; i < 60; i++){ const south = i % 3 === 0; const ang = south ? lerp(-2.1, -1.3, r()) : lerp(-0.5, 0.35, r()), len = 4 + r()*14;
+  a.push({ south, ang, len, t: r() }); } return a; })();
+S.f456 = t=>{
+  const c = CH.c6, tOct = Wt('c6', 'october'), tFour = Wt('c6', 'four'), tYear = Wt('c6', 'year'), tNine = Wt('c6', 'nine'), tRet = Wt('c6', 'return'), tMex = Wt('c6', 'mexico', 2), tCuba = Wt('c6', 'cuba'),
+        tJam = Wt('c6', 'jamaica'), tClose = Wt('c6', 'close'), tThink = Wt('c6', 'think'), tAm = Wt('c6', 'american'), tClear = Wt('c6', 'clear'), tAsk = Wt('c6', 'ask'), tIf = Wt('c6', 'if'),
+        tRock = Wt('c6', 'rocket'), tHow = Wt('c6', 'how'), tWait = Wt('c6', 'wait');
+  const flip = smooth(tAsk - 0.3, tAsk + 0.8, t);
+  const cam = shot(t, [[c.start, { lon: -94, lat: 25.5, h: 14, tilt: 50, yaw: -20 }], [tFour, { lon: -93, lat: 25, h: 18, tilt: 44, yaw: -8 }], [tRet, { lon: -90, lat: 22.5, h: 20, tilt: 38, yaw: 0 }],
+    [tThink, { lon: -88, lat: 22, h: 21, tilt: 40, yaw: 6 }], [tAsk - 0.3, { lon: -88, lat: 22.5, h: 20.5, tilt: 40, yaw: 8 }], [tIf, { lon: -97.3, lat: 26.3, h: 2.2, tilt: 50, yaw: 188, whip: 0.06 }],
+    [c.end + 1, { lon: -97.3, lat: 26.3, h: 1.6, tilt: 52, yaw: 182 }]]);
+  setCam(cam, t); lookMap(); lensU.uMB.value.set(cam.mb || 0, 0);
+  const ap = smooth(tClose - 0.4, tClose + 0.2, t)*(1 - smooth(tAsk - 0.2, tAsk + 0.2, t));
+  drawMap({ border: 0.7, fills: [['Mexico', RED, smooth(tMex - 0.2, tMex + 0.3, t)*(1 - flip)], ['Cuba', RED, smooth(tCuba - 0.2, tCuba + 0.3, t)*(1 - flip)], ['Jamaica', RED, smooth(tJam - 0.2, tJam + 0.3, t)*(1 - flip)], ['Cayman Is.', RED, ap*0.6]] });
+  dateStamp(t, tOct - 0.1, tFour, 'OCTOBER 2026'); tag(120, BAR + 150, 'FAA STUDY · STARBASE EXPANSION', 'FEDERAL REGISTER, OCT 14, 2026', win(t, tOct, tRet), ORANGE);
+  // launches multiplying with the counter
+  const kN = easeOut(smooth(tFour - 0.2, tYear + 0.4, t)), nA = Math.floor(kN*ARCS.length), fade = 1 - smooth(tAsk - 0.3, tAsk + 0.3, t);
+  for (let i = 0; i < nA; i++){ const A = ARCS[i]; const hl = A.south ? smooth(tRet - 0.2, tRet + 0.4, t) : 0; const L = A.south ? A.len*0.7 : A.len;
+    const end = [P.starbase[0] + Math.cos(A.ang)*L/KX, P.starbase[1] + Math.sin(A.ang)*L*0.6];
+    const prog = clamp((t - tFour + 0.2 - i*0.02)/1.2);
+    trajectory([[...P.starbase, 0], [lerp(P.starbase[0], end[0], 0.5), lerp(P.starbase[1], end[1], 0.5), L*0.22], [...end, 0]], prog, hl > 0.5 ? RED : SAND, fade*(A.south ? 0.4 + 0.6*hl : 0.45 + 0.2*hl), A.south && hl > 0.5 ? 2.6 : 1.6, false); }
+  const aC = win(t, tFour - 0.3, tRet - 0.1);
+  if (aC > 0){ card(W - 700, BAR + 60, 580, 300, aC, ORANGE); counter(t, tFour - 0.2, tYear + 0.3, 0, 456, W - 410, BAR + 165, 130, ORANGE, aC);
+    spaced('LAUNCHES A YEAR', W - 410, BAR + 245, `600 24px ${MONO}`, BONE, aC, 5); const a2 = smooth(tNine - 0.2, tNine + 0.2, t);
+    counter(t, tNine - 0.2, tNine + 1.0, 0, 912, W - 480, BAR + 315, 46, BONE, aC*a2); spaced('LANDINGS', W - 330, BAR + 315, `600 22px ${MONO}`, BONE, aC*a2, 5, 'left'); }
+  pin(P.starbase, (1 - flip)*smooth(c.start, c.start + 0.5, t), ORANGE, null, null, 1, 1, t);
+  const aAS = win(t, tClose - 0.3, tAsk - 0.1);
+  if (aAS > 0){ glowText('AIRSPACE CLOSURES EXPECTED', W/2, H - BAR - 120, `800 52px ${MONO}`, BONE, aAS, 'rgba(239,75,52,0.7)'); spaced('MEXICO · CUBA · JAMAICA · CAYMAN ISLANDS (FAA)', W/2, H - BAR - 60, `600 22px ${MONO}`, SAND, aAS, 4); }
+  // "think about that": the planes over those countries vanish
+  const aT = win(t, tThink - 0.1, tAsk - 0.1);
+  if (aT > 0){ for (let i = 0; i < 18; i++){ const lo = -100 + hash(i)*25, la = 17 + hash(i + 30)*6, [x, y] = proj(lo, la, 0.3); const gone = smooth(tClear - 0.3 + i*0.04, tClear + i*0.04, t);
+      plane(x + (t - tThink)*8, y, -0.2, aT*(1 - gone), BONE, 0.9); } }
+  // the other way round: camera flips, a hypothetical arrow from Mexico to a Texas beach
+  if (flip > 0){ const aH = smooth(tIf - 0.2, tIf + 0.3, t);
+    spaced('HYPOTHETICAL', W/2, BAR + 90, `700 30px ${MONO}`, TURQ, aH, 10);
+    const kh = smooth(tIf, tRock + 0.6, t); trajectory([[-97.8, 25.5, 0], [-97.6, 25.9, 0.4], [-97.35, 26.4, 0.06]], kh, TURQ, aH, 3);
+    pin([-97.3, 26.45], smooth(tRock, tRock + 0.4, t), TURQ, 'A TEXAS BEACH', 'WHAT IF?', 1, 1, t);
+    const aW = smooth(tHow - 0.2, tHow + 0.2, t);
+    if (aW > 0){ ctx.fillStyle = `rgba(4,7,13,${aW*0.6})`; ctx.fillRect(0, 0, W, H);
+      ctx.save(); ctx.translate(W/2, H/2 - 20); ctx.globalAlpha = aW; ctx.strokeStyle = BONE; ctx.lineWidth = 6; ctx.beginPath(); ctx.arc(0, 0, 110, 0, 7); ctx.stroke();
+      ctx.rotate(t*5); ctx.beginPath(); ctx.moveTo(0, 0); ctx.lineTo(0, -85); ctx.stroke(); ctx.rotate(-t*5 + t*0.4); ctx.beginPath(); ctx.moveTo(0, 0); ctx.lineTo(55, 0); ctx.stroke(); ctx.restore(); ctx.globalAlpha = 1;
+      glowText('HOW LONG WOULD WASHINGTON WAIT?', W/2, H/2 + 190, `700 60px ${SERIF}`, BONE, aW*smooth(tWait - 0.6, tWait - 0.2, t) + aW*0.0, 'rgba(70,208,198,0.5)'); } }
+  footnote('ARCS ILLUSTRATIVE, NOT ACTUAL FLIGHT PATHS', 0.7);
+};
+
+// ---- ending ----
+S.endingOv = t=>{
+  const c = CH.c7, tDead = Wt('c7', 'dead'), tReal = Wt('c7', 'real', 1), tVol = Wt('c7', 'volunteers'), tStudy = Wt('c7', 'study'),
+        tSpace = Wt('c7', 'space', 2), tWr = Wt('c7', 'written'), tNow = Wt('c7', 'now', 2), tBeach = Wt('c7', 'beaches'), tElse = Wt('c7', 'else', 2);
+  shade(0.25, 0.6, 0.15);
+  const line = (s, tt, y, col, size, end, fi=0.4)=> glowText(s, W/2, y, `italic 400 ${size}px ${SERIF}`, col, win(t, tt - 0.2, end, fi, 0.5), '');
+  line('SpaceX may be right about some of it.', c.start + 0.2, H - BAR - 200, '#fff', 56, tReal - 0.2);
+  line('The turtles may have died of something else.', tDead - 0.6, H - BAR - 120, SAND, 56, tReal - 0.2);
+  line('Real questions deserve real answers.', tReal - 0.2, H - BAR - 150, '#fff', 64, tVol - 0.35);
+  line('Volunteers with bags.', tVol - 0.2, H - BAR - 200, '#fff', 60, tSpace - 0.4);
+  line('A study nobody can read.', tStudy - 0.3, H - BAR - 120, SAND, 60, tSpace - 0.4);
+  glowText('Space has rules.', W/2, H*0.5 - 70, `600 88px ${SERIF}`, '#fff', win(t, tSpace - 0.2, tNow - 0.1, 0.3, 0.4), '');
+  glowText('They were written for countries.', W/2, H*0.5 + 25, `italic 400 58px ${SERIF}`, SAND, win(t, tWr - 0.3, tNow - 0.1, 0.3, 0.4), '');
+  glowText('Now the rockets belong to companies,', W/2, H*0.5 - 45, `italic 400 60px ${SERIF}`, '#fff', win(t, tNow - 0.1, TL.end, 0.4, 1.2), '');
+  glowText('and the beaches still belong to someone else.', W/2, H*0.5 + 45, `italic 600 62px ${SERIF}`, ORANGE, win(t, tBeach - 0.4, TL.end, 0.4, 1.2), '');
+  const aE = smooth(tElse + 1.6, tElse + 2.4, t); CREDIT_A = 1 - aE;
+  if (aE > 0){ ctx.globalAlpha = aE; ctx.fillStyle = '#05070b'; ctx.fillRect(0, 0, W, H); ctx.globalAlpha = 1;
+    text('Not Ours.', W/2, H/2 - 30, `600 160px ${SERIF}`, '#ffffff', aE, 'center');
+    text('Sources: UPI · KRGV · Al Jazeera · NPR · NBC · Texas Tribune · Federal Register · Excélsior · Diplomacy & Law', W/2, H/2 + 90, `400 20px ${SANS}`, 'rgba(255,255,255,0.6)', aE, 'center');
+    text('Photographs: NASA (public domain) · Map data: Natural Earth', W/2, H/2 + 125, `400 20px ${SANS}`, 'rgba(255,255,255,0.6)', aE, 'center'); }
+};
+
+// =====================================================================================
+// sequencer: segments with dissolves (or whip pans) between them
+// =====================================================================================
+let SEGS = [];
+const XF = 0.8;
+function chapterLabel(t){
+  for (const s of TL.chapters){ if (!s.title) continue; const a = win(t, s.start - 0.1, s.start + 3.8, 0.3, 0.6); if (a <= 0) continue;
+    ctx.globalAlpha = a*0.9; ctx.fillStyle = ORANGE; ctx.fillRect(110, BAR + 46, 4, 34); ctx.globalAlpha = 1;
+    spaced('PART ' + String(s.n).padStart(2, '0'), 128, BAR + 55, `600 17px ${MONO}`, ORANGE, a, 5, 'left');
+    spaced(typed(s.title, t, s.start, 0.5), 128, BAR + 77, `700 21px ${MONO}`, BONE, a, 4, 'left'); }
+}
+async function setup(tl){
+  TL = tl; tl.chapters.forEach(s=>CH[s.id] = s);
+  await Promise.all(['400 20px Inter', '600 20px Inter', '700 20px Inter', '400 20px "Source Serif 4"', '600 20px "Source Serif 4"', 'italic 400 20px "Source Serif 4"', 'italic 600 20px "Source Serif 4"'].map(f=>document.fonts.load(f)));
+  const names = ['bags', 'bag2', 'booster_night', 'booster_side', 'booster_up', 'cleanup', 'cleanup2', 'glint', 'kemps_hold', 'kemps_release', 'kemps_swim', 'padre', 'picker', 'plume', 'sand', 'sand_blur', 'texas_night'];
+  await Promise.all(names.map(n=>new Promise((ok, no)=>{ const im = new Image(); im.onload = ()=>{ IMG[n] = im; ok(); }; im.onerror = no; im.src = 'photos/' + n + '.jpg'; })));
+  GEO = await (await fetch('geo.json')).json(); prepGeo(); prepBeach();
+  const mid = (a, b)=>(CH[a].end + CH[b].start)/2, w = Wt;
+  const tP = w('c0', 'that', 2), tMx = w('c0', 'mexico', 2), tIt = w('c0', 'it', 1);
+  const CAPC = 'Illustrative · a volunteer beach cleanup in Florida · Photo: NASA';
+  const ovKemps = t=>{ shade(0.2, 0.5); tag(140, H - BAR - 190, "KEMP'S RIDLEY", 'THE MOST ENDANGERED SEA TURTLE', win(t, w('c1', 'endangered') - 0.5, w('c1', 'two') - 0.2), TURQ); };
+  const ovTest = t=>{ shade(0.2, 0.4, 0.15); const c = CH.c2, tF = w('c2', 'fail');
+    glowText('Test.', W/2 - 260, H/2, `600 150px ${SERIF}`, '#fff', smooth(c.start - 0.1, c.start + 0.25, t), ''); glowText('Fail.', W/2 + 260, H/2, `600 150px ${SERIF}`, ORANGE, smooth(tF - 0.1, tF + 0.2, t), ''); };
+  const ovProf = t=>{ shade(0.2, 0.5); tag(140, H - BAR - 190, 'PROFEPA ON PLAYA BAGDAD', "MEXICO'S ENVIRONMENTAL PROSECUTOR · NOV 17, 2026", win(t, w('c2', 'prosecutor') - 0.6, CH.c2.end + 1), ORANGE); };
+  const ovBegin = t=>{ shade(0.2, 0.4); };
+  const tTon = w('c3', 'ton'), tPl = w('c3', 'plastic'), tFif = w('c3', 'fifteen'), tDead = w('c3', 'dead'), tBut = w('c3', 'but'), tSome = w('c3', 'some');
+  const tBut7 = w('c7', 'but'), tSp7 = w('c7', 'space', 2);
+  SEGS = [
+    [0, tIt - 0.1, PHOTO('bags', [1.0, 0, -0.15], [1.1, 0.05, -0.4], CAPC, t=>shade(0.2, 0.35)), 'cut'],
+    [tIt - 0.1, tP - 0.15, S.fragment, 'fade'],
+    [tP - 0.15, w('c0', 'launched') - 0.2, PHOTO('booster_up', [1.0, 0, 0.2], [1.2, 0, 0.35], 'Super Heavy booster, Kennedy Space Center, Dec 2026 · Photo: NASA'), 'fade'],
+    [w('c0', 'launched') - 0.2, tMx - 0.25, PHOTO('plume', [1.05, 0.0, 0.25], [1.55, 0.02, 0.62], 'Starship launch plume over Texas, seen from the ISS, Nov 2024 · Photo: NASA'), 'fade'],
+    [tMx - 0.25, CH.c0.end + 0.2, S.rocketReveal, 'whip'],
+    [CH.c0.end + 0.2, CH.c1.start - 0.1, S.title, 'fade'],
+    [CH.c1.start - 0.1, w('c1', 'few') - 0.1, PHOTO('padre', [1.0, 0, 0], [1.18, 0.3, -0.1], 'South Padre Island, just north of the Mexican border, from the ISS · Photo: NASA', t=>shade(0.2, 0.35)), 'fade'],
+    [w('c1', 'few') - 0.1, w('c1', 'and') - 0.1, S.neighbours, 'fade'],
+    [w('c1', 'and') - 0.1, w('c1', 'two') - 0.15, PHOTO('kemps_hold', [1.0, -0.2, 0], [1.12, -0.35, 0.1], "Kemp's ridley sea turtle, Canaveral National Seashore, 2021 · Photo: NASA", ovKemps), 'fade'],
+    [w('c1', 'two') - 0.15, mid('c1', 'c2'), S.neighbours, 'fade'],
+    [mid('c1', 'c2'), w('c2', 'january') - 0.25, PHOTO('booster_side', [1.0, 0, 0], [1.1, -0.25, 0], 'Super Heavy booster · Photo: NASA', ovTest), 'fade'],
+    [w('c2', 'january') - 0.25, w('c2', 'prosecutor') - 0.5, S.goesUp, 'fade'],
+    [w('c2', 'prosecutor') - 0.5, mid('c2', 'c3'), PHOTO('bag2', [1.0, 0, -0.3], [1.1, 0, -0.5], 'Illustrative · debris collected on a Florida beach · Photo: NASA', ovProf), 'fade'],
+    [mid('c2', 'c3'), tTon - 0.3, PHOTO('cleanup', [1.0, 0, 0], [1.12, 0.15, 0.1], CAPC, S.beachOv), 'fade'],
+    [tTon - 0.3, tPl - 0.3, PHOTO('cleanup2', [1.12, -0.2, 0], [1.0, 0.1, 0], CAPC, S.beachOv), 'fade'],
+    [tPl - 0.3, tFif - 0.3, PHOTO('picker', [1.0, 0, 0], [1.12, -0.3, 0.1], CAPC, S.beachOv), 'fade'],
+    [tFif - 0.3, tDead - 0.4, PHOTO('bags', [1.0, 0, -0.2], [1.06, 0, -0.3], CAPC, S.beachOv), 'fade'],
+    [tDead - 0.4, tBut - 0.2, PHOTO('sand_blur', [1.1, 0, 0], [1.2, 0, 0], '', S.beachDim), 'fade'],
+    [tBut - 0.2, tSome - 0.2, PHOTO('sand', [1.2, 0, 0], [1.05, 0, 0.2], 'Turtle tracks on a beach at Kennedy Space Center · Photo: NASA', S.beachOv), 'fade'],
+    [tSome - 0.2, mid('c3', 'c4'), PHOTO('kemps_swim', [1.0, 0, 0], [1.15, 0.15, 0.05], "A rescued Kemp's ridley returns to the sea · Photo: NASA", S.beachOv), 'fade'],
+    [mid('c3', 'c4'), mid('c4', 'c5'), S.notOurs, 'fade'],
+    [mid('c4', 'c5'), mid('c5', 'c6'), S.bill, 'fade'],
+    [mid('c5', 'c6'), w('c6', 'october') - 0.1, PHOTO('booster_night', [1.0, 0, 0], [1.12, 0, 0.12], 'The first Super Heavy booster in Florida, Dec 17, 2026 · Photo: NASA', ovBegin), 'fade'],
+    [w('c6', 'october') - 0.1, mid('c6', 'c7'), S.f456, 'fade'],
+    [mid('c6', 'c7'), tBut7, PHOTO('kemps_release', [1.0, 0, 0], [1.12, 0.1, 0.05], "Releasing a rescued Kemp's ridley, 2021 · Photo: NASA", S.endingOv), 'fade'],
+    [tBut7, tSp7 - 0.3, PHOTO('cleanup2', [1.0, 0.1, 0], [1.1, -0.1, 0], CAPC, S.endingOv), 'fade'],
+    [tSp7 - 0.3, tl.end + 1, PHOTO('texas_night', [1.0, 0, 0], [1.15, 0, 0.1], 'Texas and the Gulf coast at night, from the ISS · Photo: NASA', S.endingOv), 'fade'],
+  ];
+}
+function pass(seg, t){
+  ctx.setTransform(1,0,0,1,0,0); ctx.clearRect(0, 0, W, H); bctx.setTransform(1,0,0,1,0,0); bctx.clearRect(0, 0, W, H);
+  ctx.globalAlpha = 1; bctx.globalAlpha = 1; ctx.globalCompositeOperation = 'source-over';
+  lensU.uDesat.value = 0; lensU.uScan.value = 0; lensU.uTint.value.setRGB(1, 1, 1); lensU.uGrain.value = 0.045; lensU.uCA.value = 1; lensU.uBar.value = BAR/1080;
+  lensU.uRays.value = 0; lensU.uFade.value = 0; lensU.uFadeC.value.setRGB(0,0,0); lensU.uShake.value.set(0, 0); lensU.uMB.value.set(0, 0); lensU.uLeak.value = 0; lensU.uVig.value = 0.32; lensU.uLift.value = 1.2;
+  fogU.uDensity.value = 0.6; for (const m of MAP.planes) m.visible = false; for (const m of Object.values(MAP.fills)) m.visible = false; bloom.strength = 0.5; bloom.threshold = 0.85; dustOff();
+  CREDIT_A = 1; seg[2](t, seg[0], seg[1]);
+  ctx.setTransform(1,0,0,1,0,0); ctx.globalAlpha = 1; chapterLabel(t);
+  lensU.uFade.value = Math.max(lensU.uFade.value, 1 - smooth(0, 0.9, t), smooth(TL.end - 0.8, TL.end, t));
+  draw(t);
+}
+const glc = document.querySelector('canvas');
+const mix = document.createElement('canvas'); mix.width = W; mix.height = H; const mctx = mix.getContext('2d');
+function renderFrame(t){
+  let k = SEGS.findIndex(s=>t >= s[0] && t < s[1]); if (k < 0) k = SEGS.length - 1;
+  let a = null, b = null, mk = 0, type = 'fade';
+  if (k > 0 && t < SEGS[k][0] + XF/2){ a = SEGS[k-1]; b = SEGS[k]; type = b[3]; mk = smooth(SEGS[k][0] - XF/2, SEGS[k][0] + XF/2, t); }
+  else if (k < SEGS.length - 1 && t >= SEGS[k][1] - XF/2){ a = SEGS[k]; b = SEGS[k+1]; type = b[3]; mk = smooth(SEGS[k][1] - XF/2, SEGS[k][1] + XF/2, t); }
+  if (!a || type === 'cut'){ pass(SEGS[k], t); window.out = glc; return; }
+  if (type === 'whip'){   // whip pan: one scene at a time, heavy motion blur and a flash at the switch
+    const seg = mk < 0.5 ? a : b; pass_whip(seg, t, mk); window.out = glc; return; }
+  pass(a, t); mctx.globalAlpha = 1; mctx.drawImage(glc, 0, 0);
+  pass(b, t); mctx.globalAlpha = mk; mctx.drawImage(glc, 0, 0); mctx.globalAlpha = 1;
+  window.out = mix;
+}
+function pass_whip(seg, t, mk){
+  const s = Math.sin(Math.PI*mk); const keep = seg[2];
+  const wrapped = [seg[0], seg[1], (tt, a0, a1)=>{ keep(tt, seg[0], seg[1]); lensU.uMB.value.set(0, 0.18*s); lensU.uLeak.value = Math.max(lensU.uLeak.value, 0.35*s*s); lensU.uLeakPos.value.set(0.5, 0.5); }];
+  pass(wrapped, t);
+}
+window.setup = setup; window.renderFrame = renderFrame; window.ready = true;
+</script></body></html>
