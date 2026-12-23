@@ -1,4 +1,4 @@
-// SHORT 1 (9:16): the fragment. Case file (black/red) for evidence, hazard (yellow) for the rocket.
+// SHORT 1 v1.1 (9:16): the fragment. Case file (black/red) for evidence, hazard (yellow) for the rocket.
 // Safe area: keep words and faces between y 230 and 1480 and x 60..960 (Shorts UI covers the rest).
 (function () {
   const U = globalThis.U, K = globalThis.K, M = globalThis.MAP, S = globalThis.SCORE, KT = globalThis.KT, Shots = globalThis.Shots, Studio = globalThis.Studio;
@@ -6,56 +6,74 @@
   const { W, H, io, pop, R, txt } = K;
   const C = KT.C, ev = S.ev, Wt = S.Wt;
   const SB = [-97.157, 25.997], BAG = [-97.15, 25.935];
-  const fragOnSand = (ctx, x, y, w, h) => { KT.cover(ctx, KT.IMG.sand, x, y, w, h, 1.25, 0.5, 0.5); ctx.fillStyle = 'rgba(0,0,0,0.12)'; ctx.fillRect(x, y, w, h); K.fragment(ctx, x + w / 2, y + h / 2 + 20, 0.98 * w / 980, { rot: -0.1 }); };
+  const NOTCH = [[560, 528, 34], [618, 512, 30], [672, 498, 26], [715, 487, 22]];
+
+  // the fragment on sand; on "marks" each bite notch gets a red marker ring
+  function fragOnSand(ctx, x, y, w, h, t) {
+    KT.cover(ctx, KT.IMG.sand, x, y, w, h, 1.25, 0.5, 0.5); ctx.fillStyle = 'rgba(0,0,0,0.12)'; ctx.fillRect(x, y, w, h);
+    const s = 0.98 * w / 980, fx = x + w / 2, fy = y + h / 2 + 20;
+    K.fragment(ctx, fx, fy, s, { rot: -0.1 });
+    ctx.save(); ctx.translate(fx, fy); ctx.rotate(-0.1); ctx.scale(s, s);
+    NOTCH.forEach(([a, b, r], k) => { const p = ease.outBack(clamp((t - ev.marks - k * 0.09) / 0.3)); if (p <= 0) return;
+      ctx.beginPath(); ctx.arc(a - 450, b - 300, (r + 18) * p, 0, 7); ctx.strokeStyle = C.red; ctx.lineWidth = 9; ctx.stroke(); });
+    ctx.restore();
+  }
   const fragPlain = (ctx, x, y, w, h) => { ctx.fillStyle = '#E4DED2'; ctx.fillRect(x, y, w, h); K.fragment(ctx, x + w / 2, y + h / 2 + 10, 0.95 * w / 980, { rot: -0.08 }); };
   const SH = [];
   const add = (at, draw, tin) => SH.push({ at, draw, in: tin });
+  // camera keys: [time, zoom, world x, world y]; world (cx, cy) lands on screen (540, 800)
+  function cam(t, keys) {
+    let k = keys[0]; if (t <= keys[0][0]) return keys[0].slice(1);
+    for (let i = 1; i < keys.length; i++) { const a = keys[i - 1], b = keys[i]; if (t < b[0]) { const u = ease.inOutCubic(clamp((t - a[0]) / (b[0] - a[0]))); return [lerp(a[1], b[1], u), lerp(a[2], b[2], u), lerp(a[3], b[3], u)]; } k = b; }
+    return k.slice(1);
+  }
+  function head(ctx, lines, y0, size, a) { lines.forEach(([s, col], i) => txt(ctx, s, 80, y0 + i * size * 1.05, { size, w: 800, color: col, ls: -2, alpha: a, shadow: 18 })); }
 
-  // ---------- 1. THE FRAGMENT (frame 1 is already the evidence: no fade-in) ----------
+  // ---------- 1. THE FRAGMENT: frame 1 is already the evidence ----------
   function s1(ctx, t) {
     KT.board(ctx, t);
-    // camera: settles on the print, pushes in on "SpaceX", then slides to the bitten edge on "marks"
-    const z = lerp(1, 1.12, ease.outCubic(clamp((t - ev.spacex0 + 0.1) / 0.5))) + lerp(0, 0.1, ease.inOutCubic(clamp((t - ev.marks + 0.15) / 0.6)));
-    const fx = lerp(0, -90, ease.inOutCubic(clamp((t - ev.marks + 0.15) / 0.6))), fy = lerp(0, -110, ease.inOutCubic(clamp((t - ev.marks + 0.15) / 0.6)));
-    const pull = ease.inOutCubic(clamp((t - ev.think + 0.2) / 0.6)); // pull back out for the turtle
-    const zz = lerp(z, 0.8, pull), ox = lerp(fx, 90, pull), oy = lerp(fy, -120, pull);
-    const [sx, sy] = K.shake(t, [[ev.spacex0, 14, 4]]);
-    ctx.save(); ctx.translate(W / 2 + ox + sx, 820 + oy + sy); ctx.scale(zz, zz); ctx.translate(-W / 2, -820);
+    const [z, cx, cy] = cam(t, [[0, 1.06, 540, 820], [0.3, 1.0, 540, 820], [ev.spacex0 - 0.1, 1.0, 540, 820], [ev.spacex0 + 0.35, 1.12, 540, 800],
+      [ev.marks - 0.1, 1.12, 540, 800], [ev.marks + 0.45, 1.95, 720, 990], [ev.think - 0.25, 2.0, 725, 995], [ev.think + 0.35, 0.78, 600, 900]]);
+    const [sx, sy] = K.shake(t, [[ev.spacex0, 16, 4]]);
+    ctx.save(); ctx.translate(540 + sx, 800 + sy); ctx.scale(z, z); ctx.translate(-cx, -cy);
     KT.print(ctx, fragOnSand, W / 2, 820, 940, 680, t, -1, { rot: -0.035, grade: 'none', seed: 3, label: 'RECONSTRUCTION · NOT A PHOTO' });
     KT.circle(ctx, W / 2 - 10, 812, 300, 120, t, ev.spacex0 - 0.05, { seed: 2, w: 12 });
-    KT.arrow(ctx, 900, 1150, 790, 1010, t, ev.marks, { bend: -0.25 });
-    KT.arrow(ctx, 1010, 1000, 880, 960, t, ev.edge - 0.1, { bend: 0.25 });
-    KT.tagR(ctx, 'BITE MARKS?', 700, 1215, t, ev.edge + 0.1, { size: 52, rot: -0.04, out: ev.think - 0.1 });
     ctx.restore();
-    // the turtle print joins the board, tied to the fragment with red string
-    KT.print(ctx, 'kemps_hold', 330, 1110, 500, 320, t, ev.turtle - 0.35, { rot: 0.05, grade: 'bw', seed: 7, z: 1.45, fx: 0.6, fy: 0.55, label: "KEMP'S RIDLEY · NASA PHOTO" });
-    KT.string(ctx, [440, 960], [380, 1010], t, ev.turtle - 0.1);
-    // top line: where we are
-    KT.mono(ctx, 'FOUND ON A BEACH IN MEXICO', 80, 330, t, -1, { size: 34, plate: true });
-    if (t > ev.spacex0 - 0.05) K.flashScreen(ctx, t, ev.spacex0, 0.45, 10);
+    // bites, said out loud: a tag while we are close
+    KT.tagR(ctx, 'BITE MARKS?', 540, 1260, t, ev.edge - 0.05, { size: 70, align: 'center', rot: -0.03, out: ev.think - 0.2 });
+    // the turtle joins the board
+    KT.print(ctx, 'kemps_hold', 360, 1110, 560, 340, t, ev.turtle - 0.3, { rot: 0.05, grade: 'bw', seed: 7, z: 1.45, fx: 0.6, fy: 0.55, label: "KEMP'S RIDLEY · NASA PHOTO" });
+    if (t > ev.turtle - 0.1) KT.string(ctx, [650, 890], [470, 990], t, ev.turtle - 0.1);
+    // the headline: where it was found, then why it matters
+    const swap = ev.turtle - 0.1, a1 = clamp((swap - t) / 0.15) * (1 - io(t, ev.marks - 0.1, 0.25)), a2 = clamp((t - swap) / 0.15);
+    if (a1 > 0) head(ctx, [['THIS WASHED UP', C.paper], ['IN MEXICO.', C.red]], 300, 100, a1);
+    if (a2 > 0) { const p = ease.outExpo(clamp((t - swap) / 0.35)); ctx.save(); ctx.translate((1 - p) * -120, 0); head(ctx, [['THE MOST ENDANGERED', C.paper], ['SEA TURTLE ON EARTH', C.red]], 300, 70, a2); ctx.restore(); }
+    K.flashScreen(ctx, t, ev.spacex0, 0.45, 10);
   }
   add(0, s1, 'cut');
 
-  // ---------- 2. THE ROCKET (hazard) then THE BORDER (archive map) ----------
+  // ---------- 2. THE ROCKET (hazard, a full-height booster) then THE BORDER (archive map) ----------
   add(ev.s2, (ctx, t) => {
     const t0 = ev.s2, tm = ev.texas - 0.2;
-    if (t < tm + 0.35) {
-      ctx.save(); if (t > tm) ctx.globalAlpha = 1 - clamp((t - tm) / 0.35);
-      KT.full(ctx, 'booster_up', t, t0, tm, { grade: 'color', from: [1.15, 0.5, 0.9], to: [1.3, 0.5, 0.3] });
-      KT.scrim(ctx, 'bottom', 0.6);
+    if (t < tm + 0.3) {
+      ctx.save(); if (t > tm) ctx.globalAlpha = 1 - clamp((t - tm) / 0.3);
+      KT.full(ctx, 'booster_night', t, t0, tm, { grade: 'color', from: [1.45, 0.47, 0.92], to: [1.3, 0.47, 0.18] });
+      const g = ctx.createLinearGradient(0, 0, 0, 700); g.addColorStop(0, 'rgba(0,0,0,0.75)'); g.addColorStop(1, 'rgba(0,0,0,0)'); ctx.fillStyle = g; ctx.fillRect(0, 0, W, 700);
       KT.hazardBars(ctx, t, t0, { h: 40 });
-      KT.tagY(ctx, 'STARSHIP', 80, 360, t, ev.starship - 0.05, { size: 88 });
-      KT.tagY(ctx, 'THE BIGGEST ROCKET EVER BUILT', 80, 450, t, ev.starship + 0.35, { size: 40, inv: true });
-      KT.credit(ctx, 'NASA PHOTO · SPACEX SUPER HEAVY', t, t0);
+      KT.tagY(ctx, 'STARSHIP', 80, 340, t, ev.starship - 0.05, { size: 96 });
+      KT.tagY(ctx, 'THE BIGGEST ROCKET EVER BUILT', 80, 440, t, ev.starship + 0.3, { size: 40, inv: true });
+      KT.mono(ctx, 'NASA PHOTO · SPACEX BOOSTER IN FLORIDA', 80, 520, t, t0 + 0.2, { size: 22, color: '#fff', plate: true });
       ctx.restore();
     }
     if (t > tm) {
-      ctx.save(); ctx.globalAlpha = clamp((t - tm) / 0.35);
-      const cam = M.cam(t, [[tm, -97.4, 26.3, 260], [ev.border + 0.4, -97.3, 25.97, 950], [ev.s3, -97.3, 25.97, 1000]]);
-      KT.mapA(ctx, cam, t, { hl: { Mexico: { color: '#C9BDA3' } } });
-      KT.pin(ctx, cam, ...SB, 'LAUNCH SITE · TEXAS', t, ev.texas, { side: 'left', size: 30 });
-      KT.pin(ctx, cam, ...BAG, 'THIS BEACH · MEXICO', t, ev.beach2 - 0.15, { side: 'left', size: 30 });
-      KT.mono(ctx, 'ACROSS THE BORDER', 80, 330, t, ev.across, { size: 34, plate: true });
+      ctx.save(); ctx.globalAlpha = clamp((t - tm) / 0.3);
+      const cm = M.cam(t, [[tm, -97.6, 26.25, 300], [ev.border + 0.3, -97.26, 25.966, 1500], [ev.s3, -97.26, 25.966, 1560]]);
+      KT.mapA(ctx, cm, t, { hl: { Mexico: { color: '#C9BDA3' } } });
+      const lab = (s, lon, lat, a) => { const [x, y] = M.proj(cm, lon, lat); txt(ctx, s, x, y, { size: 64, w: 800, color: 'rgba(17,17,17,0.55)', align: 'center', ls: 6, alpha: io(t, a, 0.3) }); };
+      lab('TEXAS', -97.36, 26.06, ev.across); lab('MEXICO', -97.36, 25.86, ev.border);
+      KT.pin(ctx, cm, ...SB, 'LAUNCH SITE', t, ev.texas, { side: 'left', size: 36 });
+      KT.pin(ctx, cm, ...BAG, 'THIS BEACH', t, ev.beach2 - 0.15, { side: 'left', size: 36 });
+      KT.tagR(ctx, 'ACROSS THE BORDER', 80, 340, t, ev.across - 0.05, { size: 60, rot: 0 });
       ctx.restore();
     }
   }, 'whip');
@@ -64,14 +82,11 @@
   add(ev.s3, (ctx, t) => {
     const t0 = ev.s3, mid = 860;
     KT.board(ctx, t);
-    // top: Mexico
     KT.tagR(ctx, 'MEXICO', 80, 330, t, t0 + 0.05, { size: 64, rot: 0 });
     KT.print(ctx, 'cleanup', 560, 610, 820, 400, t, t0 + 0.1, { rot: -0.03, grade: 'bw', seed: 11, label: 'BEACH CLEAN-UP · NASA PHOTO · ILLUSTRATIVE' });
     KT.stampR(ctx, 'POLLUTION', 560, 630, t, ev.polluting - 0.03, { size: 96, rot: -0.12 });
-    // divider
-    ctx.save(); ctx.fillStyle = C.yel; ctx.fillRect(0, mid - 22, W * ease.outExpo(clamp((t - ev.spacex3 + 0.4) / 0.4)), 44); ctx.restore();
-    KT.stripes(ctx, 0, mid - 22, W * ease.outExpo(clamp((t - ev.spacex3 + 0.4) / 0.4)), 44, t);
-    // bottom: SpaceX
+    const dw = W * ease.outExpo(clamp((t - ev.spacex3 + 0.4) / 0.4));
+    ctx.fillStyle = C.yel; ctx.fillRect(0, mid - 22, dw, 44); KT.stripes(ctx, 0, mid - 22, dw, 44, t);
     if (t > ev.spacex3 - 0.3) {
       KT.tagY(ctx, 'SPACEX', 80, 990, t, ev.spacex3 - 0.05, { size: 64 });
       KT.print(ctx, fragPlain, 540, 1175, 600, 240, t, ev.spacex3 - 0.1, { rot: 0.03, grade: 'none', seed: 12, label: 'RECONSTRUCTION' });
@@ -81,48 +96,51 @@
     K.flashScreen(ctx, t, ev.proven, 0.25, 10, '255,210,0');
   }, 'flash');
 
-  // ---------- 4. SOMEONE ELSE IN THIS FIGHT ----------
+  // ---------- 4. SOMEONE ELSE IN THIS FIGHT: a file with the name blacked out ----------
   add(ev.s4, (ctx, t) => {
     const t0 = ev.s4, ts = ev.someone - 0.05;
     KT.board(ctx, t);
-    const z = lerp(1, 1.18, ease.inOutQuad(clamp((t - ev.almost) / 2.2)));
-    ctx.save(); ctx.translate(W / 2, 800); ctx.scale(z, z); ctx.translate(-W / 2, -800);
+    const z = lerp(1, 1.16, ease.inOutQuad(clamp((t - ev.someone) / 3.6))), beat = Math.max(0, Math.sin((t - ts) * Math.PI / 0.85)) ** 12 * (t > ts ? 0.012 : 0);
+    ctx.save(); ctx.translate(W / 2, 950); ctx.scale(z + beat, z + beat); ctx.translate(-W / 2, -950);
     const dim = 1 - 0.55 * io(t, ev.almost, 0.6);
     ctx.save(); ctx.globalAlpha *= dim;
-    KT.card(ctx, 90, 420, 400, t, t0, { head: 'SIDE 1', text: 'Mexico', size: 64, rot: -0.04 });
-    KT.card(ctx, 590, 420, 400, t, t0 + 0.12, { head: 'SIDE 2', text: 'SpaceX', size: 64, rot: 0.04 });
+    KT.card(ctx, 90, 430, 400, t, t0, { head: 'SIDE 1', text: 'Mexico', size: 64, rot: -0.04 });
+    KT.card(ctx, 590, 430, 400, t, t0 + 0.12, { head: 'SIDE 2', text: 'SpaceX', size: 64, rot: 0.04 });
     ctx.restore();
-    KT.string(ctx, [290, 600], [W / 2, 980], t, ts + 0.05, { dur: 0.4 });
-    KT.string(ctx, [790, 600], [W / 2, 980], t, ts + 0.12, { dur: 0.4 });
-    // the third card: face down, a red question mark
-    const p = ease.outBack(clamp((t - ts) / 0.45));
+    // the file
+    const p = ease.outCubic(clamp((t - ts) / 0.4));
     if (p > 0) {
-      ctx.save(); ctx.translate(W / 2, 1080); ctx.rotate(-0.03 + (1 - p) * 0.3); ctx.scale(p, p);
-      ctx.save(); ctx.shadowColor = 'rgba(0,0,0,0.6)'; ctx.shadowBlur = 40; ctx.shadowOffsetY = 18; ctx.fillStyle = C.paper; ctx.fillRect(-230, -200, 460, 400); ctx.restore();
-      txt(ctx, 'SIDE 3', -190, -140, { size: 30, w: 700, fam: 'JBM', color: C.red, ls: 4 });
-      txt(ctx, '?', 0, 150, { size: 300, w: 800, color: C.red, align: 'center' });
+      KT.string(ctx, [290, 600], [400, 760], t, ts + 0.2, { dur: 0.35 });
+      KT.string(ctx, [790, 600], [680, 760], t, ts + 0.28, { dur: 0.35 });
+      ctx.save(); ctx.translate(W / 2, 1010 + (1 - p) * 220); ctx.rotate(-0.02); ctx.globalAlpha *= p;
+      ctx.save(); ctx.shadowColor = 'rgba(0,0,0,0.65)'; ctx.shadowBlur = 44; ctx.shadowOffsetY = 20; ctx.fillStyle = C.paper; ctx.fillRect(-400, -250, 800, 500); ctx.restore();
+      txt(ctx, 'SIDE 3', -350, -180, { size: 34, w: 700, fam: 'JBM', color: C.red, ls: 5 });
+      ctx.fillStyle = C.ink; ctx.fillRect(-350, -158, 700, 3);
+      txt(ctx, 'NAME:', -350, -80, { size: 40, w: 700, fam: 'JBM', color: C.ink });
+      const rb = ease.outCubic(clamp((t - ev.someone - 0.25) / 0.4)); ctx.fillStyle = '#0B0B0B'; ctx.fillRect(-190, -122, 520 * rb, 56);
+      for (let i = 0; i < 5; i++) { const ww = 700 - (i % 3) * 120; ctx.fillStyle = 'rgba(17,17,17,0.28)'; ctx.fillRect(-350, -10 + i * 44, ww, 14);
+        if (i === 1 || i === 3) { const rr = ease.outCubic(clamp((t - ev.fight - i * 0.08) / 0.3)); ctx.fillStyle = '#0B0B0B'; ctx.fillRect(-350 + 120, -20 + i * 44, (ww - 240) * rr, 32); } }
       ctx.restore();
-      KT.pinDot(ctx, W / 2, 900);
+      KT.stampR(ctx, 'REDACTED', W / 2 + 120, 1150, t, ev.fight + 0.15, { size: 100, rot: -0.14 });
     }
     ctx.restore();
-    KT.mono(ctx, 'SOMEONE ELSE IN THIS FIGHT', 80, 330, t, ev.someone, { size: 34, plate: true });
+    KT.tagR(ctx, 'SOMEONE ELSE IN THIS FIGHT', 80, 330, t, ev.someone - 0.03, { size: 50, rot: 0 });
     K.flashScreen(ctx, t, ev.someone, 0.35, 12);
   }, 'push');
 
-  // ---------- 5. FULL STORY (then straight back to frame 1, so it loops) ----------
+  // ---------- 5. WHO IS SIDE 3? then straight back to frame 1 (loop) ----------
   add(ev.s5, (ctx, t) => {
     const t0 = ev.s5;
     KT.board(ctx, t);
     KT.hazardBars(ctx, t, t0, { h: 40 });
-    const p = ease.outExpo(clamp((t - t0) / 0.45));
-    ctx.save(); ctx.beginPath(); ctx.rect(0, 520, W, 420); ctx.clip();
-    txt(ctx, 'NOT', W / 2, 700 + (1 - p) * 300, { size: 230, w: 800, color: C.paper, align: 'center', ls: -6 });
-    txt(ctx, 'OURS.', W / 2, 900 + (1 - p) * 300, { size: 230, w: 800, color: C.paper, align: 'center', ls: -6 });
+    const p = ease.outExpo(clamp((t - t0) / 0.4));
+    ctx.save(); ctx.beginPath(); ctx.rect(0, 480, W, 500); ctx.clip();
+    txt(ctx, 'WHO IS', W / 2, 700 + (1 - p) * 320, { size: 190, w: 800, color: C.paper, align: 'center', ls: -6 });
+    txt(ctx, 'SIDE 3?', W / 2, 900 + (1 - p) * 320, { size: 190, w: 800, color: C.red, align: 'center', ls: -6 });
     ctx.restore();
-    KT.tagR(ctx, 'MEXICO vs SPACEX', W / 2, 1030, t, t0 + 0.3, { size: 52, align: 'center', rot: -0.03 });
-    // the link plate, pointing down to the related-video link under the Short
-    const b = io(t, ev.linked - 0.1, 0.25, ease.outBack);
-    if (b > 0) { ctx.save(); ctx.translate(W / 2, 1180); ctx.scale(b, b); ctx.fillStyle = C.yel; ctx.fillRect(-330, -60, 660, 120); txt(ctx, 'FULL STORY  ↓', 0, 22, { size: 60, w: 800, color: C.ink, align: 'center' }); ctx.restore(); }
+    // the plate points down, to the Related-video link under the Short
+    const b = io(t, ev.linked - 0.15, 0.25, ease.outBack);
+    if (b > 0) { const bob = Math.sin((t - ev.linked) * 7) * 10 * clamp(t - ev.linked); ctx.save(); ctx.translate(W / 2, 1140 + bob); ctx.scale(b, b); ctx.fillStyle = C.yel; ctx.fillRect(-340, -64, 680, 128); txt(ctx, 'FULL STORY  ↓', 0, 24, { size: 64, w: 800, color: C.ink, align: 'center' }); ctx.restore(); }
   }, 'whip');
   add(S.DURATION - 0.12, (ctx) => s1(ctx, 0), 'cut');
 
