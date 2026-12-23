@@ -5,3 +5,5 @@ parts/
 *.mp4
 node_modules
 photos/raw/
+footage/raw/
+recut/
