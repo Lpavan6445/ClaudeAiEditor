@@ -3,7 +3,7 @@
 import json, subprocess, re, numpy as np, wave, os
 SR = 48000
 W = json.loads(re.search(r"const W=(\{.*\});if", open('words.js').read()).group(1))
-END = W['end']; N = int(END * SR); t = np.arange(N) / SR
+END = W['end']; VOICE = 'voice_ig.wav' if W.get('cut') == 'ig' else 'voice3.mp3'; N = int(END * SR); t = np.arange(N) / SR
 def wt(w, n=1):
     k = 0
     for x in W['words']['s1']:
@@ -46,5 +46,5 @@ x = (np.clip(L, -1, 1) * 32767 * 0.8).astype('<i2')
 with wave.open('out/bed.wav', 'w') as w:
     w.setnchannels(1); w.setsampwidth(2); w.setframerate(SR); w.writeframes(x.tobytes())
 lead = W['chapters'][0]['start']
-subprocess.run(f'ffmpeg -loglevel error -y -i out/bed.wav -i voice3.mp3 -filter_complex "[1:a]aresample={SR},adelay={int(lead*1000)}|{int(lead*1000)},aformat=channel_layouts=stereo,highpass=f=70,acompressor=threshold=0.12:ratio=3:attack=5:release=120[v];[0:a]aformat=channel_layouts=stereo,volume=0.55[b];[v]asplit[v1][sc];[b][sc]sidechaincompress=threshold=0.02:ratio=6:attack=10:release=250[bd];[v1][bd]amix=inputs=2:normalize=0:duration=first,apad,atrim=0:{END},loudnorm=I=-14:TP=-1.5:LRA=9,aresample=44100" out/music.wav', shell=True, check=True)
+subprocess.run(f'ffmpeg -loglevel error -y -i out/bed.wav -i {VOICE} -filter_complex "[1:a]aresample={SR},adelay={int(lead*1000)}|{int(lead*1000)},aformat=channel_layouts=stereo,highpass=f=70,acompressor=threshold=0.12:ratio=3:attack=5:release=120[v];[0:a]aformat=channel_layouts=stereo,volume=0.55[b];[v]asplit[v1][sc];[b][sc]sidechaincompress=threshold=0.02:ratio=6:attack=10:release=250[bd];[v1][bd]amix=inputs=2:normalize=0:duration=first,apad,atrim=0:{END},loudnorm=I=-14:TP=-1.5:LRA=9,aresample=44100" out/music.wav', shell=True, check=True)
 print('music', END)

@@ -17,6 +17,8 @@
     NOTCH.forEach(([a, b, r], k) => { const p = ease.outBack(clamp((t - ev.marks - k * 0.09) / 0.3)); if (p <= 0) return;
       ctx.beginPath(); ctx.arc(a - 450, b - 300, (r + 18) * p, 0, 7); ctx.strokeStyle = C.red; ctx.lineWidth = 9; ctx.stroke(); });
     const u = clamp((t - ev.says) / (ev.spacex0 - ev.says + 0.05));
+    if (u < 1) for (let g = 0; g < 30; g++) { const ph = (t * (0.35 + U.hash(g, 8) * 0.4) + U.hash(g, 9)) % 1;
+      ctx.fillStyle = `rgba(215,200,170,${0.8 * Math.sin(ph * Math.PI) * (1 - u)})`; ctx.fillRect(-420 + ph * 840, -120 + U.hash(g, 10) * 260 + Math.sin(ph * 9 + g) * 12, 6, 4); }
     if (u < 1) {
       ctx.save(); ctx.beginPath(); let any = false;
       for (let i = 0; i < 9; i++) for (let j = 0; j < 3; j++) {
@@ -46,10 +48,11 @@
   // ---------- 1. THE FRAGMENT: frame 1 is already the evidence ----------
   function s1(ctx, t) {
     KT.board(ctx, t);
-    const [z, cx, cy] = cam(t, [[0, 1.06, 540, 820], [0.3, 1.0, 540, 820], [ev.look - 0.1, 1.0, 540, 820], [ev.closely + 0.4, 1.4, 540, 815], [ev.spacex0 - 0.1, 1.45, 540, 815], [ev.spacex0 + 0.3, 1.15, 540, 800],
+    const [z, cx, cy] = cam(t, [[0, 1.0, 540, 820], [ev.look - 0.1, 1.14, 540, 815], [ev.closely + 0.4, 1.4, 540, 815], [ev.spacex0 - 0.1, 1.45, 540, 815], [ev.spacex0 + 0.3, 1.15, 540, 800],
       [ev.marks - 0.15, 1.15, 540, 800], [ev.marks + 0.4, 1.95, 720, 990], [ev.people - 0.2, 2.0, 725, 995], [ev.people + 0.45, 0.78, 600, 900]]);
     const [sx, sy] = K.shake(t, [[ev.spacex0, 16, 4], [ev.bite, 10, 3]]);
-    ctx.save(); ctx.translate(540 + sx, 800 + sy); ctx.scale(z, z); ctx.translate(-cx, -cy);
+    const slam = 1 + 0.14 * (1 - ease.outExpo(clamp(t / 0.35)));
+    ctx.save(); ctx.translate(540 + sx, 800 + sy); ctx.scale(z * slam, z * slam); ctx.rotate(0.03 * (slam - 1) / 0.14); ctx.translate(-cx, -cy);
     KT.print(ctx, fragOnSand, W / 2, 820, 940, 680, t, -1, { rot: -0.035, grade: 'none', seed: 3, label: 'ILLUSTRATION' });
     KT.circle(ctx, W / 2 - 10, 812, 300, 120, t, ev.spacex0 - 0.05, { seed: 2, w: 12 });
     ctx.restore();
@@ -59,8 +62,8 @@
     KT.print(ctx, 'kemps_hold', 360, 1110, 560, 340, t, ev.turtle - 0.3, { rot: 0.05, grade: 'bw', seed: 7, z: 1.45, fx: 0.6, fy: 0.55, label: "KEMP'S RIDLEY · NASA PHOTO" });
     if (t > ev.turtle - 0.1) KT.string(ctx, [650, 890], [470, 990], t, ev.turtle - 0.1);
     // the headline: where it was found, then why it matters
-    const swap = ev.turtle - 0.1, a1 = clamp((swap - t) / 0.15) * (1 - io(t, ev.look - 0.1, 0.25)), a2 = clamp((t - swap) / 0.15);
-    if (a1 > 0) head(ctx, [['FOUND ON A BEACH', C.paper], ['IN MEXICO.', C.red]], 300, 100, a1);
+    const swap = ev.turtle - 0.1, a1 = clamp((swap - t) / 0.15) * (1 - io(t, ev.closely + 0.2, 0.25)), a2 = clamp((t - swap) / 0.15);
+    if (a1 > 0) head(ctx, [['WHOSE', C.paper], ['IS THIS?', C.red]], 250, 112, a1);
     if (a2 > 0) { const p = ease.outExpo(clamp((t - swap) / 0.35)); ctx.save(); ctx.translate((1 - p) * -120, 0); head(ctx, [["THE WORLD'S MOST", C.paper], ['ENDANGERED SEA TURTLE', C.red]], 300, 70, a2); ctx.restore(); }
     K.flashScreen(ctx, t, ev.spacex0, 0.45, 10); K.flashScreen(ctx, t, ev.bite, 0.2, 8);
   }
@@ -152,18 +155,20 @@
     KT.hazardBars(ctx, t, t0, { h: 40 });
     const p = ease.outExpo(clamp((t - t0) / 0.4));
     ctx.save(); ctx.beginPath(); ctx.rect(0, 480, W, 500); ctx.clip();
-    txt(ctx, 'WHO ELSE', W / 2, 700 + (1 - p) * 320, { size: 170, w: 800, color: C.paper, align: 'center', ls: -6 });
-    txt(ctx, 'IS IN THIS?', W / 2, 900 + (1 - p) * 320, { size: 150, w: 800, color: C.red, align: 'center', ls: -6 });
+    const IG = S.CUT === 'ig';
+    txt(ctx, IG ? 'WHO SHOULD' : 'WHO ELSE', W / 2, 700 + (1 - p) * 320, { size: IG ? 150 : 170, w: 800, color: C.paper, align: 'center', ls: -6 });
+    txt(ctx, IG ? 'CLEAN IT UP?' : 'IS IN THIS?', W / 2, 900 + (1 - p) * 320, { size: IG ? 136 : 150, w: 800, color: C.red, align: 'center', ls: -6 });
     ctx.restore();
     // the plate points down, to the Related-video link under the Short
     const b = io(t, ev.linked - 0.15, 0.25, ease.outBack);
-    if (b > 0) { const bob = Math.sin((t - ev.linked) * 7) * 10 * clamp(t - ev.linked); ctx.save(); ctx.translate(W / 2, 1140 + bob); ctx.scale(b, b); ctx.fillStyle = C.yel; ctx.fillRect(-340, -64, 680, 128); txt(ctx, 'FULL STORY  ↓', 0, 24, { size: 64, w: 800, color: C.ink, align: 'center' }); ctx.restore(); }
+    if (b > 0) { const bob = Math.sin((t - ev.linked) * 7) * 10 * clamp(t - ev.linked); ctx.save(); ctx.translate(W / 2, 1140 + bob); ctx.scale(b, b); ctx.fillStyle = C.yel; ctx.fillRect(-340, -64, 680, 128); txt(ctx, S.CUT === 'ig' ? 'LINK IN BIO' : 'FULL STORY  ↓', 0, 24, { size: 64, w: 800, color: C.ink, align: 'center' }); ctx.restore(); }
+    if (S.CUT === 'ig') KT.tagR(ctx, 'COMMENT YOUR ANSWER', 540, 1290, t, t0 + 0.5, { size: 46, align: 'center', rot: -0.02 });
   }, 'whip');
   add(S.DURATION - 0.12, (ctx) => s1(ctx, 0), 'cut');
 
   // ---------- captions: up to 3 words, the spoken word in yellow, on a dark plate ----------
   // captions follow spoken phrases, never cut mid-thought
-  const WD = S.WORDS.words.s1, CH = [], SIZES = [3, 5, 2, 2, 1, 4, 3, 2, 3, 6, 3, 2, 4, 3, 2, 2, 4, 2, 1, 2, 4, 5, 3, 4, 3, 2, 2];
+  const WD = S.WORDS.words.s1, CH = [], SIZES = [3, 5, 2, 2, 1, 4, 3, 2, 3, 6, 3, 2, 4, 3, 2, 2, 4, 2, 1, 2, 4, 5, 3, 4, 3].concat(S.CUT === 'ig' ? [2, 3, 3] : [2, 2]);
   { let i = 0; for (const n of SIZES) { CH.push(WD.slice(i, i + n)); i += n; } if (i !== WD.length) throw new Error('caption words ' + i + '/' + WD.length); }
   function captions(ctx, t) {
     let ci = -1; for (let i = 0; i < CH.length; i++) if (t >= CH[i][0][1] - 0.05) ci = i;

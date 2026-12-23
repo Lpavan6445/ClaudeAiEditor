@@ -1,6 +1,11 @@
-import json
+import json, sys
+CUT = sys.argv[1] if len(sys.argv) > 1 else 'yt'
 LEAD=0.15
 W=[('Somebody', 0, 0.4), ('found', 0.48, 0.72), ('this', 0.8, 0.88), ('on', 0.96, 1.04), ('a', 1.08, 1.12), ('beach', 1.2, 1.44), ('in', 1.52, 1.6), ('Mexico.', 1.68, 2.32), ('Look', 2.8, 2.96), ('closely.', 3.04, 3.6), ('It', 3.92, 4), ('says...', 4.08, 4.72), ('SpaceX.', 5.2, 6.08), ('And', 6.48, 6.56), ('those', 6.64, 6.8), ('little', 6.88, 7.04), ('dents', 7.2, 7.44), ('on', 7.52, 7.6), ('the', 7.64, 7.68), ('edge?', 7.76, 8.08), ('People', 8.48, 8.72), ('think', 8.8, 8.88), ('a', 8.96, 9.04), ('sea', 9.12, 9.28), ('turtle', 9.36, 9.68), ('took', 9.76, 9.84), ('a', 9.88, 9.92), ('bite', 10, 10.24), ('out', 10.32, 10.4), ('of', 10.44, 10.48), ('it.', 10.56, 10.72), ("Here's", 11.12, 11.36), ('the', 11.4, 11.44), ('thing.', 11.52, 11.76), ('SpaceX', 12.16, 12.8), ('tests', 12.88, 13.2), ('its', 13.32, 13.44), ('huge', 13.52, 13.92), ('Starship', 14.08, 14.4), ('rockets', 14.48, 14.88), ('right', 15.04, 15.2), ('next', 15.28, 15.52), ('door,', 15.6, 16), ('in', 16.04, 16.08), ('Texas.', 16.16, 16.72), ('Mexico', 17.04, 17.52), ('says', 17.6, 17.92), ('this', 18, 18.16), ('stuff', 18.32, 18.48), ('is', 18.56, 18.64), ('polluting', 18.72, 19.12), ('its', 19.2, 19.36), ('beaches.', 19.44, 20.12), ('SpaceX?', 20.32, 21.2), ('They', 21.36, 21.52), ('say', 21.6, 21.84), ("nobody's", 22, 22.48), ('proven', 22.56, 22.8), ("it's", 22.84, 23.04), ('theirs.', 23.08, 23.64), ('But', 23.84, 23.92), ("there's", 24, 24.12), ('a', 24.16, 24.32), ('third', 24.44, 24.56), ('side', 24.64, 24.88), ('to', 24.92, 24.96), ('this', 25.04, 25.2), ('fight.', 25.28, 25.84), ('And', 25.88, 25.92), ('almost', 26, 26.4), ('no', 26.56, 26.72), ("one's", 26.8, 26.96), ('talking', 27.04, 27.28), ('about', 27.36, 27.6), ('it.', 27.68, 28.08), ('Full', 28.16, 28.24), ("story's", 28.32, 28.8), ('linked', 28.92, 29.04), ('below.', 29.12, 29.68)]
-d={"chapters":[{"id":"s1","n":0,"title":"","start":LEAD,"end":LEAD+29.68}],"words":{"s1":[[w,round(a+LEAD,3),round(b+LEAD,3)] for w,a,b in W]},"end":round(LEAD+29.68+0.55,3)}
+END_SPEECH = 29.68
+if CUT == 'ig':
+    W = W[:-4] + [(w, a + 28.20, b + 28.20) for w, a, b in [("Full",0,.24),("story's",.32,.72),("on",.76,.8),("my",.88,.96),("YouTube.",1.04,1.68),("Link",1.84,2.08),("in",2.12,2.16),("bio.",2.24,2.88)]]
+    END_SPEECH = 28.20 + 2.88
+d={"chapters":[{"id":"s1","n":0,"title":"","start":LEAD,"end":LEAD+END_SPEECH}],"words":{"s1":[[w,round(a+LEAD,3),round(b+LEAD,3)] for w,a,b in W]},"cut":CUT,"end":round(LEAD+END_SPEECH+0.55,3)}
 open('words.js','w').write("(function(){const W="+json.dumps(d)+";if(typeof module!=='undefined')module.exports=W;else globalThis.WORDS=W;})();\n")
 print(d["end"])

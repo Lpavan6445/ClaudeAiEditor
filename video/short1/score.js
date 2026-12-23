@@ -13,9 +13,10 @@
     s2: Wt('heres') - 0.15, spacex2: Wt('spacex', 2), starship: Wt('starship'), right: Wt('right'), next: Wt('next'), texas: Wt('texas'),
     s3: Wt('mexico', 2) - 0.2, polluting: Wt('polluting'), spacex3: Wt('spacex', 3), proven: Wt('proven'),
     s4: Wt('but') - 0.2, someone: Wt('third'), fight: Wt('fight'), almost: Wt('almost'),
-    s5: Wt('full') - 0.15, linked: Wt('linked'), end: DURATION,
+    s5: Wt('full') - 0.15, linked: Wt(WORDS.cut === 'ig' ? 'link' : 'linked'), end: DURATION,
   };
   const markers = { spacex0: { t: ev.spacex0, sync: 'v' }, s2: { t: ev.s2, sync: 'v' }, s3: { t: ev.s3, sync: 'v' }, someone: { t: ev.someone, sync: 'v' } };
-  const SCORE = { FPS, FORMAT, STYLE, W, H, DURATION, ev, markers, Wt, WORDS };
+  const CUT = WORDS.cut || 'yt';
+  const SCORE = { CUT, FPS, FORMAT, STYLE, W, H, DURATION, ev, markers, Wt, WORDS };
   if (node) module.exports = SCORE; else globalThis.SCORE = SCORE;
 })();
