@@ -30,19 +30,19 @@
   M.proj = (cam, lon, lat) => [W / 2 + (X(lon) - X(cam.lon)) * cam.z, H / 2 + (Y(lat) - Y(cam.lat)) * cam.z];
   M.draw = (ctx, cam, o = {}) => {
     if (!M.ready) return;
-    const { hl = {}, sea = '#3C86B0', land = P.land, borderU = 1, states = 0.5, rivers = 1, borderColor = P.red, t = 0, graticule = true } = o;
+    const { hl = {}, sea = '#3C86B0', land = P.land, borderU = 1, states = 0.5, rivers = 1, borderColor = P.red, t = 0, graticule = true, halo = 'rgba(160,215,230,0.35)', coast = 'rgba(90,70,40,0.55)', stateC = '120,95,60', riverC = '60,134,176', gratC = 'rgba(255,255,255,0.10)', borderW = 4 } = o;
     ctx.fillStyle = sea; ctx.fillRect(-500, -500, W + 1000, H + 1000);
     const z = cam.z, D = z > 60 ? M.hi : M.lo;
     ctx.save(); ctx.translate(W / 2, H / 2); ctx.scale(z, z); ctx.translate(-X(cam.lon), -Y(cam.lat));
     // shallow-water halo
-    ctx.lineJoin = 'round'; ctx.strokeStyle = 'rgba(160,215,230,0.35)'; ctx.lineWidth = 22 / z; ctx.stroke(D.land);
+    ctx.lineJoin = 'round'; ctx.strokeStyle = halo; ctx.lineWidth = 22 / z; ctx.stroke(D.land);
     ctx.fillStyle = land; ctx.fill(D.land);
     for (const [name, c] of Object.entries(hl)) { if (!M.country[name] || !c) continue; ctx.save(); ctx.globalAlpha = c.a ?? 1; ctx.fillStyle = c.color; ctx.fill(M.country[name]); if (c.hatch) { ctx.clip(M.country[name]); ctx.strokeStyle = c.hatch; ctx.lineWidth = 3 / z; for (let k = -200; k < 200; k += 14 / z * 3) { ctx.beginPath(); ctx.moveTo(X(-120) + k, Y(50)); ctx.lineTo(X(-120) + k + 60, Y(-10)); ctx.stroke(); } } ctx.restore(); }
-    if (states > 0) { ctx.strokeStyle = `rgba(120,95,60,${0.35 * states})`; ctx.lineWidth = 1.4 / z; ctx.stroke(D.states); }
-    if (rivers > 0) { ctx.strokeStyle = `rgba(60,134,176,${0.9 * rivers})`; ctx.lineWidth = 2.6 / z; ctx.stroke(D.rivers); }
-    ctx.strokeStyle = 'rgba(90,70,40,0.55)'; ctx.lineWidth = 1.6 / z; ctx.stroke(D.land);
-    if (borderU > 0) { ctx.save(); ctx.globalAlpha = borderU; ctx.strokeStyle = borderColor; ctx.lineWidth = 4 / z; ctx.setLineDash([12 / z, 8 / z]); ctx.lineDashOffset = -t * 20 / z; ctx.stroke(D.border); ctx.restore(); }
-    if (graticule) { ctx.strokeStyle = 'rgba(255,255,255,0.10)'; ctx.lineWidth = 1.2 / z; ctx.beginPath(); for (let lo = -110; lo <= -50; lo += 5) { ctx.moveTo(X(lo), Y(5)); ctx.lineTo(X(lo), Y(45)); } for (let la = 5; la <= 45; la += 5) { ctx.moveTo(X(-110), Y(la)); ctx.lineTo(X(-50), Y(la)); } ctx.stroke(); }
+    if (states > 0) { ctx.strokeStyle = `rgba(${stateC},${0.35 * states})`; ctx.lineWidth = 1.4 / z; ctx.stroke(D.states); }
+    if (rivers > 0) { ctx.strokeStyle = `rgba(${riverC},${0.9 * rivers})`; ctx.lineWidth = 2.6 / z; ctx.stroke(D.rivers); }
+    ctx.strokeStyle = coast; ctx.lineWidth = 1.6 / z; ctx.stroke(D.land);
+    if (borderU > 0) { ctx.save(); ctx.globalAlpha = borderU; ctx.strokeStyle = borderColor; ctx.lineWidth = borderW / z; ctx.setLineDash([12 / z, 8 / z]); ctx.lineDashOffset = -t * 20 / z; ctx.stroke(D.border); ctx.restore(); }
+    if (graticule) { ctx.strokeStyle = gratC; ctx.lineWidth = 1.2 / z; ctx.beginPath(); for (let lo = -110; lo <= -50; lo += 5) { ctx.moveTo(X(lo), Y(5)); ctx.lineTo(X(lo), Y(45)); } for (let la = 5; la <= 45; la += 5) { ctx.moveTo(X(-110), Y(la)); ctx.lineTo(X(-50), Y(la)); } ctx.stroke(); }
     ctx.restore();
   };
   // a place label in map space
