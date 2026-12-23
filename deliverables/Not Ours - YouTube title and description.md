@@ -38,7 +38,7 @@ What this video does and doesn't claim:
 📚 Sources
 UPI · KRGV · Al Jazeera · NPR · NBC News · The Texas Tribune · Excélsior · Diplomacy & Law · US Federal Register (Oct 14, 2026: Starbase launch-rate study) · FAA statements · SpaceX statements (Nov 19, 2026)
 
-📷 Photographs: NASA (public domain). Some photos are illustrative stand-ins and are labelled as such on screen. Map data: Natural Earth.
+🎥 Footage and photographs: NASA (public domain), including Starship Flight 6 filmed from the International Space Station. Some shots are illustrative stand-ins and are labelled as such on screen. Map data: Natural Earth.
 Music and sound: original.
 
 #SpaceX #Starship #Mexico
